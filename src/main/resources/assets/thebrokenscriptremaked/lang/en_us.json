@@ -1,0 +1,21 @@
+{
+  "block.thebrokenscriptremaked.corruption": "err.corruption",
+  "entity.thebrokenscriptremaked.mikhail": "Mikhail",
+  "entity.thebrokenscriptremaked.mikhail_damaged": "Mikhail",
+  "entity.thebrokenscriptremaked.mikhail_corrupted": "Mikhail",
+
+  "tbs.menu.create_world": "Create New World",
+  "tbs.menu.select_world": "Select World",
+  "tbs.menu.world_name": "World Name",
+  "tbs.menu.world_seed": "Seed for the World Generator",
+  "tbs.menu.play": "Play",
+  "tbs.menu.delete": "Delete",
+  "tbs.menu.mode.survival": "Game Mode: Survival",
+  "tbs.menu.mode.creative": "Game Mode: Creative",
+  "tbs.menu.mode.hardcore": "Game Mode: Hardcore",
+  "tbs.menu.mode.survival.desc": "Search for resources, craft, gain levels and health",
+  "tbs.menu.mode.creative.desc": "Infinite resources, free flight and instant block breaking",
+  "tbs.menu.mode.hardcore.desc": "One life, maximum difficulty",
+  "tbs.menu.delete_confirm.title": "Delete World",
+  "tbs.menu.delete_confirm.desc": "Are you sure you want to permanently delete world '%s'?"
+}

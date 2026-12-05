@@ -1,0 +1,44 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.praporvito.thebrokenscriptremaked.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "MaxHealthUnlocker",
+    "StructureMixin",
+    "LivingEntityAccessor",
+    "PlayerMixin",
+    "LevelSettingsAccessor",
+    "LevelTimeAccessMixin",
+    "ServerLevelMoonFreezeMixin",
+    "BedrockHardnessMixin",
+    "ServerPlayerMixin",
+    "DropExperienceBlockMixin",
+    "BlockBehaviourMixin",
+    "SugarCaneBlockMixin",
+    "CommandSuggestionMixin"
+  ],
+  "client": [
+    "WindowMixin",
+    "SplashOverlayMixin",
+    "KeyboardHandlerMixin",
+    "MusicManagerMixin",
+    "CreateWorldScreenAccessor",
+    "LevelLoadingScreenMixin",
+    "GuiMixin",
+    "PlayerRendererMixin",
+    "PlayerModelMixin",
+    "PlayerSprintMixin",
+    "AbstractClientPlayerMixin",
+    "GuiAttackIndicatorMixin",
+    "WorldOpenFlowsMixin",
+    "CameraMixin",
+    "NarratorChatListenerMixin",
+    "ReceivingLevelScreenMixin",
+    "ClientLevelMoonFreezeMixin",
+    "ConfirmExperimentalFeaturesScreenAccessor"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

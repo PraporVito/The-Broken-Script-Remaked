@@ -1,0 +1,11 @@
+{
+  "type": "thebrokenscriptremaked:labyrinth",
+  "generator": {
+    "type": "thebrokenscriptremaked:maze",
+    "biome_source": {
+      "type": "minecraft:fixed",
+      "biome": "thebrokenscriptremaked:labyrinth"
+    },
+    "settings": "minecraft:overworld"
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:overworld",
+  "generator": {
+    "type": "thebrokenscriptremaked:retro_11",
+    "biome_source": {
+      "type": "minecraft:checkerboard",
+      "scale": 5,
+      "biomes": [
+        "minecraft:plains",
+        "minecraft:forest",
+        "minecraft:desert",
+        "minecraft:taiga",
+        "minecraft:snowy_plains"
+      ]
+    },
+    "settings": "minecraft:overworld"
+  }
+}

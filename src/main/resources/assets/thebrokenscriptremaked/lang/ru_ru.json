@@ -1,0 +1,21 @@
+{
+  "block.thebrokenscriptremaked.corruption": "err.corruption",
+  "entity.thebrokenscriptremaked.mikhail": "Михаил",
+  "entity.thebrokenscriptremaked.mikhail_damaged": "Михаил",
+  "entity.thebrokenscriptremaked.mikhail_corrupted": "Михаил",
+
+  "tbs.menu.create_world": "Создать новый мир",
+  "tbs.menu.select_world": "Выбор мира",
+  "tbs.menu.world_name": "Имя мира",
+  "tbs.menu.world_seed": "Ключ для генератора мира",
+  "tbs.menu.play": "Играть",
+  "tbs.menu.delete": "Удалить",
+  "tbs.menu.mode.survival": "Режим: Выживание",
+  "tbs.menu.mode.creative": "Режим: Творчество",
+  "tbs.menu.mode.hardcore": "Режим: Хардкор",
+  "tbs.menu.mode.survival.desc": "Поиск ресурсов, создание предметов, получение уровней и здоровья",
+  "tbs.menu.mode.creative.desc": "Бесконечные ресурсы, свободный полет и мгновенное разрушение блоков",
+  "tbs.menu.mode.hardcore.desc": "Одна жизнь, максимальная сложность",
+  "tbs.menu.delete_confirm.title": "Удалить мир",
+  "tbs.menu.delete_confirm.desc": "Вы уверены, что хотите удалить мир '%s' навсегда?"
+}

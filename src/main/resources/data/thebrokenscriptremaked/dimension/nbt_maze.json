@@ -1,0 +1,11 @@
+{
+  "type": "thebrokenscriptremaked:nbt_maze",
+  "generator": {
+    "type": "thebrokenscriptremaked:nbt_maze",
+    "settings": "minecraft:overworld",
+    "biome_source": {
+      "type": "minecraft:fixed",
+      "biome": "thebrokenscriptremaked:nbt_maze"
+    }
+  }
+}
