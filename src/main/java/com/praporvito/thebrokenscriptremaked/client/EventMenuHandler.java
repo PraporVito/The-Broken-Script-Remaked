@@ -15,45 +15,43 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientPauseChangeEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 
 import java.util.Locale;
 
-/**
- * Replaces the old "ESC is cancelled" behaviour during scripted events.
- * The pause menu is still allowed to open, but the game never actually pauses
- * and the exit button is disabled.
- */
 @EventBusSubscriber(modid = TheBrokenScriptRemaked.MODID, value = Dist.CLIENT)
 public final class EventMenuHandler {
+    private static boolean cachedTseNear = false;
 
-    private EventMenuHandler() {
-    }
+    private EventMenuHandler() {}
 
     public static boolean isMenuLocked() {
         return IntegrityWeakClientHandler.isEventActive()
+                || MikhailClientController.isActive()
                 || TheBrokenScriptRemaked.ClientEvents.isBobickChasing()
                 || TheBrokenScriptRemaked.ClientEvents.isIntegrityBossNear()
                 || TheBrokenScriptRemaked.ClientEvents.isIntegrityMonsterNear()
-                || isTseNear();
+                || cachedTseNear;
     }
 
-    /**
-     * The Server's End event is active while the TSE entity is around the player.
-     */
-    private static boolean isTseNear() {
+    @SubscribeEvent
+    public static void onClientTick(ClientTickEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null) {
-            return false;
+            cachedTseNear = false;
+            return;
         }
+        if (mc.player.tickCount % 10 != 0) return;
 
+        boolean found = false;
         for (Entity entity : mc.level.getEntities(mc.player, mc.player.getBoundingBox().inflate(128.0))) {
             if (entity instanceof TseOverhaulEntity) {
-                return true;
+                found = true;
+                break;
             }
         }
-
-        return false;
+        cachedTseNear = found;
     }
 
     private static boolean isPauseScreen(Screen screen) {
@@ -70,12 +68,8 @@ public final class EventMenuHandler {
 
     @SubscribeEvent
     public static void onRenderPre(ScreenEvent.Render.Pre event) {
-        // Меню ESC у нас кастомное (OldPauseScreen), поэтому проверяем оба варианта.
-        if (!isPauseScreen(event.getScreen())) {
-            return;
-        }
-
         Screen screen = event.getScreen();
+        if (!isPauseScreen(screen)) return;
 
         boolean locked = isMenuLocked();
         for (GuiEventListener listener : screen.children()) {
@@ -98,8 +92,6 @@ public final class EventMenuHandler {
             }
         }
 
-        // Кастомное меню (OldPauseScreen) использует обычный текст,
-        // поэтому дополнительно ищем кнопку выхода по подписи.
         String text = message.getString().toLowerCase(Locale.ROOT);
         return text.contains("quit")
                 || text.contains("exit")

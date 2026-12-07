@@ -5,7 +5,6 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.core.HolderLookup;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -45,10 +44,13 @@ public class OldSelectWorldScreen extends Screen {
             final int index = i;
             slotButtons[i] = Button.builder(Component.literal("- empty -"), b -> {
                 if (index < this.worlds.size()) {
-                    // Если мир есть — выделяем его
+                    // Двойной клик по уже выбранному миру сразу запускает его (как в старой Альфе)
+                    if (this.selectedIndex == index) {
+                        openSelectedWorld();
+                        return;
+                    }
                     this.selectedIndex = index;
                 } else {
-                    // Если слот пустой — создаем НОВЫЙ уникальный мир
                     createWorldInstant();
                 }
                 this.updateButtons();
@@ -56,15 +58,10 @@ public class OldSelectWorldScreen extends Screen {
             this.addRenderableWidget(slotButtons[i]);
         }
 
-        // Кнопка "Играть"
-        this.playButton = Button.builder(Component.literal("Play Selected World"), b -> {
-            if (this.selectedIndex >= 0 && this.selectedIndex < this.worlds.size()) {
-                this.minecraft.createWorldOpenFlows().openWorld(this.worlds.get(this.selectedIndex).getLevelId(), () -> this.minecraft.setScreen(this));
-            }
-        }).bounds(centerX - 154, this.height - 28, 150, 20).build();
+        this.playButton = Button.builder(Component.literal("Play Selected World"), b -> openSelectedWorld())
+                .bounds(centerX - 154, this.height - 28, 150, 20).build();
         this.addRenderableWidget(this.playButton);
 
-        // Кнопка "Удалить"
         this.deleteButton = Button.builder(Component.literal("Delete world..."), b -> {
             if (this.selectedIndex >= 0 && this.selectedIndex < this.worlds.size()) {
                 LevelSummary summary = this.worlds.get(this.selectedIndex);
@@ -87,7 +84,6 @@ public class OldSelectWorldScreen extends Screen {
         }).bounds(centerX + 4, this.height - 28, 150, 20).build();
         this.addRenderableWidget(this.deleteButton);
 
-        // Кнопка "Отмена" (в самом низу)
         this.cancelButton = Button.builder(Component.literal("Cancel"), b -> {
             this.minecraft.setScreen(new OldTitleScreen());
         }).bounds(centerX - 100, this.height - 52, 200, 20).build();
@@ -97,11 +93,18 @@ public class OldSelectWorldScreen extends Screen {
         this.loadWorlds();
     }
 
+    private void openSelectedWorld() {
+        if (this.selectedIndex >= 0 && this.selectedIndex < this.worlds.size()) {
+            this.minecraft.createWorldOpenFlows().openWorld(
+                    this.worlds.get(this.selectedIndex).getLevelId(),
+                    () -> this.minecraft.setScreen(this)
+            );
+        }
+    }
+
     private void createWorldInstant() {
         String worldName = getNextWorldName();
         long seed = System.currentTimeMillis();
-
-        GameRules gameRules = new GameRules();
 
         LevelSettings levelSettings = new LevelSettings(
                 worldName,
@@ -109,7 +112,7 @@ public class OldSelectWorldScreen extends Screen {
                 false,
                 Difficulty.NORMAL,
                 false,
-                gameRules,
+                new GameRules(),
                 WorldDataConfiguration.DEFAULT
         );
         this.minecraft.createWorldOpenFlows().createFreshLevel(
@@ -125,33 +128,35 @@ public class OldSelectWorldScreen extends Screen {
         String baseName = "World";
         int i = 1;
         while (true) {
-            String name = baseName + " " + i; // всегда "World 1", "World 2"...
+            String name = baseName + " " + i;
             boolean exists = false;
             for (LevelSummary summary : this.worlds) {
-                if (summary.getLevelName().equalsIgnoreCase(name)) {
+                if (summary.getLevelName().equalsIgnoreCase(name) || summary.getLevelId().equalsIgnoreCase(name)) {
                     exists = true;
                     break;
                 }
             }
-            if (!exists) {
-                return name;
-            }
+            if (!exists) return name;
             i++;
         }
     }
 
     private void updateButtons() {
-        boolean hasSelection = this.selectedIndex != -1;
+        boolean hasSelection = this.selectedIndex >= 0 && this.selectedIndex < this.worlds.size();
 
         this.playButton.active = hasSelection;
         this.deleteButton.active = hasSelection;
 
         for (int i = 0; i < 5; i++) {
-            if (i == this.selectedIndex) {
-                slotButtons[i].setMessage(Component.literal("§e> " + slotButtons[i].getMessage().getString() + " <"));
+            if (i < this.worlds.size()) {
+                String cleanName = this.worlds.get(i).getLevelName();
+                if (i == this.selectedIndex) {
+                    slotButtons[i].setMessage(Component.literal("§e> " + cleanName + " <"));
+                } else {
+                    slotButtons[i].setMessage(Component.literal(cleanName));
+                }
             } else {
-                String text = slotButtons[i].getMessage().getString().replace("§e> ", "").replace(" <", "");
-                slotButtons[i].setMessage(Component.literal(text));
+                slotButtons[i].setMessage(Component.literal("- empty -"));
             }
         }
     }
@@ -163,13 +168,8 @@ public class OldSelectWorldScreen extends Screen {
                 this.worlds.clear();
                 this.worlds.addAll(loadedWorlds);
                 this.worlds.sort((a, b) -> Long.compare(b.getLastPlayed(), a.getLastPlayed()));
-
-                for (int i = 0; i < 5; i++) {
-                    if (i < this.worlds.size()) {
-                        slotButtons[i].setMessage(Component.literal(this.worlds.get(i).getLevelName()));
-                    } else {
-                        slotButtons[i].setMessage(Component.literal("- empty -"));
-                    }
+                if (this.selectedIndex >= this.worlds.size()) {
+                    this.selectedIndex = -1;
                 }
                 this.updateButtons();
             });

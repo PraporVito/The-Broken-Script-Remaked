@@ -35,18 +35,16 @@ displayName="${mod_name}" #mandatory
 # A URL for the "homepage" for this mod, displayed in the mod UI
 #displayURL="https://change.me.to.your.mods.homepage.example.invalid/" #optional
 
-# A file name (in the root of the mod JAR) containing a logo for display
-#logoFile="examplemod.png" #optional
+logoFile="tbsricon.png"
 
 # A text field displayed in the mod UI
 #credits="" #optional
 
-# The authors of the mod, displayed in the mod UI (optional)
-#authors=""
+authors="PraporVito, some AI's"
 
 # The description text for the mod (multi line!) (#mandatory)
 description='''
-The Broken Script Remaked
+NO WAY OUT STOP STOP STOP YOU WILL BECOME ONE OF US
 '''
 
 # The [[mixins]] block allows you to declare your mixin config to FML so that it gets loaded.

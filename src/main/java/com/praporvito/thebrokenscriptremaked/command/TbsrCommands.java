@@ -1,0 +1,320 @@
+package com.praporvito.thebrokenscriptremaked.command;
+
+import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.praporvito.thebrokenscriptremaked.TheBrokenScriptRemaked;
+import com.praporvito.thebrokenscriptremaked.entity.BobickEntity;
+import com.praporvito.thebrokenscriptremaked.entity.DisruptEntity;
+import com.praporvito.thebrokenscriptremaked.entity.IntegrityBossEntity;
+import com.praporvito.thebrokenscriptremaked.entity.MikhailCorruptedEntity;
+import com.praporvito.thebrokenscriptremaked.event.TbsrEntitySpawner;
+import com.praporvito.thebrokenscriptremaked.mixin.LevelSettingsAccessor;
+import com.praporvito.thebrokenscriptremaked.network.BobickSpawnScarePayload;
+import com.praporvito.thebrokenscriptremaked.sound.ModSounds;
+import com.praporvito.thebrokenscriptremaked.world.StructureSpawner;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.LevelSettings;
+import net.minecraft.world.level.storage.PrimaryLevelData;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
+
+import java.util.List;
+import java.util.Random;
+
+@EventBusSubscriber(modid = TheBrokenScriptRemaked.MODID)
+public class TbsrCommands {
+    private static final Random RANDOM = new Random();
+
+    @SubscribeEvent
+    public static void onRegisterCommands(RegisterCommandsEvent event) {
+        CommandDispatcher<CommandSourceStack> dispatcher = event.getDispatcher();
+
+        LiteralArgumentBuilder<CommandSourceStack> tbsrRoot = Commands.literal("tbsr")
+                .then(buildBobick())
+                .then(buildIntegrity())
+                .then(buildCheats())
+                .then(buildLan())
+                .then(buildRollStructure())
+                .then(buildSpawnWeak())
+                .then(buildSpawnTse())
+                .then(buildSpawnMikhail())
+                .then(buildSpawnDisrupt());
+
+        dispatcher.register(tbsrRoot);
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> buildBobick() {
+        return Commands.literal("bobick")
+                .requires(s -> s.hasPermission(2))
+                .executes(ctx -> spawnBobick(ctx.getSource()));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> buildIntegrity() {
+        return Commands.literal("integrity")
+                .requires(s -> s.hasPermission(2))
+                .then(Commands.literal("2").executes(ctx -> setBossPhase(ctx.getSource(), 2)))
+                .then(Commands.literal("3").executes(ctx -> setBossPhase(ctx.getSource(), 3)))
+                .then(Commands.literal("4").executes(ctx -> setBossPhase(ctx.getSource(), 4)))
+                .then(Commands.literal("5").executes(ctx -> setBossPhase(ctx.getSource(), 5)))
+                .then(Commands.literal("skill1").executes(ctx -> testBossSkill(ctx.getSource(), 1)))
+                .then(Commands.literal("skill2").executes(ctx -> testBossSkill(ctx.getSource(), 2)))
+                .then(Commands.literal("skill3").executes(ctx -> testBossSkill(ctx.getSource(), 3)));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> buildCheats() {
+        return Commands.literal("cheats")
+                .executes(ctx -> enableCheats(ctx.getSource()));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> buildLan() {
+        return Commands.literal("lan")
+                .executes(ctx -> openToLan(ctx.getSource()));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> buildRollStructure() {
+        return Commands.literal("rollstructure")
+                .requires(s -> s.hasPermission(2))
+                .executes(ctx -> rollStructure(ctx.getSource()));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> buildSpawnWeak() {
+        return Commands.literal("spawnweak")
+                .requires(s -> s.hasPermission(2))
+                .executes(ctx -> spawnSimple(ctx.getSource(), TheBrokenScriptRemaked.INTEGRITY_WEAK.get(),
+                        10.0, 25.0, 3, true, "Integrity Weak"));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> buildSpawnTse() {
+        return Commands.literal("spawntse")
+                .requires(s -> s.hasPermission(2))
+                .executes(ctx -> spawnSimple(ctx.getSource(), TheBrokenScriptRemaked.TSE_OVERHAUL.get(),
+                        150.0, 200.0, 3, false, "TSE Overhaul"));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> buildSpawnMikhail() {
+        return Commands.literal("spawnmikhail")
+                .requires(s -> s.hasPermission(2))
+                .then(Commands.literal("normal").executes(ctx -> spawnMikhail(ctx.getSource(),
+                        TheBrokenScriptRemaked.MIKHAIL.get(), 60.0, 90.0, 2, 0)))
+                .then(Commands.literal("damaged").executes(ctx -> spawnMikhail(ctx.getSource(),
+                        TheBrokenScriptRemaked.MIKHAIL_DAMAGED.get(), 70.0, 100.0, 4, 1)))
+                .then(Commands.literal("corrupted").executes(ctx -> spawnMikhail(ctx.getSource(),
+                        TheBrokenScriptRemaked.MIKHAIL_CORRUPTED.get(), 35.0, 50.0, 5, 2)));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> buildSpawnDisrupt() {
+        return Commands.literal("spawndisrupt")
+                .requires(s -> s.hasPermission(2))
+                .executes(ctx -> spawnDisrupt(ctx.getSource(), null))
+                .then(Commands.literal("stalk").executes(ctx -> spawnDisrupt(ctx.getSource(), false)))
+                .then(Commands.literal("hello").executes(ctx -> spawnDisrupt(ctx.getSource(), true)));
+    }
+    private static int spawnBobick(CommandSourceStack source) {
+        ServerPlayer player = source.getPlayer();
+        if (player == null) {
+            source.sendFailure(Component.literal("§cЭту команду можно использовать только игроку!"));
+            return 0;
+        }
+
+        ServerLevel level = player.serverLevel();
+        BlockPos pos = TbsrEntitySpawner.findValidPos(level, player, 45.0, 60.0, 3, false, false);
+        if (pos == null) {
+            source.sendFailure(Component.literal("§cНе удалось найти свободное место в радиусе 45-60 блоков."));
+            return 0;
+        }
+
+        BobickEntity bobick = TheBrokenScriptRemaked.BOBICK.get().create(level);
+        if (bobick == null) return 0;
+
+        bobick.moveTo(pos.getX() + 0.5D, pos.getY(), pos.getZ() + 0.5D, RANDOM.nextFloat() * 360F, 0.0F);
+        level.addFreshEntity(bobick);
+        PacketDistributor.sendToPlayer(player, new BobickSpawnScarePayload());
+        level.playSound(null, pos, ModSounds.BOBICK_SPAWN.get(), SoundSource.HOSTILE, 1.0F, 1.0F);
+
+        source.sendSuccess(() -> Component.literal("§4Бобик призван на расстоянии..."), false);
+        return 1;
+    }
+
+    private static int spawnDisrupt(CommandSourceStack source, Boolean forceHello) {
+        ServerPlayer player = source.getPlayer();
+        if (player == null) {
+            source.sendFailure(Component.literal("§cТолько для игроков!"));
+            return 0;
+        }
+
+        ServerLevel level = player.serverLevel();
+        BlockPos pos = TbsrEntitySpawner.findValidPos(level, player, 15.0, 30.0, 4, false, false);
+        if (pos == null) {
+            source.sendFailure(Component.literal("§cНе удалось найти свободное место высотой 4 блока."));
+            return 0;
+        }
+
+        DisruptEntity disrupt = TheBrokenScriptRemaked.DISRUPT.get().create(level);
+        if (disrupt == null) return 0;
+
+        disrupt.moveTo(pos.getX() + 0.5D, pos.getY(), pos.getZ() + 0.5D, 0.0F, 0.0F);
+        boolean helloMode = forceHello != null ? forceHello : RANDOM.nextFloat() < 0.35F;
+        disrupt.setHelloMode(helloMode);
+        level.addFreshEntity(disrupt);
+
+        String modeLabel = helloMode ? "hello" : "stalk";
+        source.sendSuccess(() -> Component.literal("§aDisrupt заспавнен в режиме: " + modeLabel), false);
+        return 1;
+    }
+
+    private static int spawnSimple(CommandSourceStack source, EntityType<? extends Mob> type,
+                                   double minDist, double maxDist, int height, boolean randomYaw, String displayName) {
+        ServerPlayer player = source.getPlayer();
+        if (player == null) {
+            source.sendFailure(Component.literal("§cТолько для игроков!"));
+            return 0;
+        }
+
+        if (TbsrEntitySpawner.spawnEntity(player.serverLevel(), player, type, minDist, maxDist, height, false, false, randomYaw)) {
+            source.sendSuccess(() -> Component.literal("§a" + displayName + " заспавнен."), false);
+            return 1;
+        }
+
+        source.sendFailure(Component.literal("§cНе удалось найти место для спавна."));
+        return 0;
+    }
+
+    private static int spawnMikhail(CommandSourceStack source, EntityType<? extends Mob> type,
+                                    double minDist, double maxDist, int heightBlocks, int variant) {
+        ServerPlayer player = source.getPlayer();
+        if (player == null) {
+            source.sendFailure(Component.literal("§cТолько для игроков!"));
+            return 0;
+        }
+
+        ServerLevel level = player.serverLevel();
+        BlockPos pos = TbsrEntitySpawner.findValidPos(level, player, minDist, maxDist, heightBlocks, false, false);
+        if (pos == null) {
+            source.sendFailure(Component.literal("§cНе удалось найти место для спавна."));
+            return 0;
+        }
+
+        Mob entity = type.create(level);
+        if (entity == null) return 0;
+
+        entity.moveTo(pos.getX() + 0.5D, pos.getY(), pos.getZ() + 0.5D, RANDOM.nextFloat() * 360F, 0.0F);
+        if (entity instanceof MikhailCorruptedEntity corrupted) {
+            corrupted.setVariant(variant % 2);
+        }
+        level.addFreshEntity(entity);
+
+        String name = switch (variant) {
+            case 1 -> "Mikhail Damaged";
+            case 2 -> "Mikhail Corrupted";
+            default -> "Mikhail";
+        };
+        source.sendSuccess(() -> Component.literal("§a" + name + " заспавнен."), false);
+        return 1;
+    }
+
+    private static int setBossPhase(CommandSourceStack source, int phase) {
+        ServerPlayer player = source.getPlayer();
+        if (player == null) return 0;
+
+        List<IntegrityBossEntity> bosses = player.level().getEntitiesOfClass(IntegrityBossEntity.class, player.getBoundingBox().inflate(100.0));
+        if (bosses.isEmpty()) {
+            source.sendFailure(Component.literal("Босс Integrity не найден."));
+            return 0;
+        }
+
+        bosses.get(0).forcePhase(phase);
+        source.sendSuccess(() -> Component.literal("Integrity переведён в фазу " + phase), false);
+        return 1;
+    }
+
+    private static int testBossSkill(CommandSourceStack source, int skill) {
+        ServerPlayer player = source.getPlayer();
+        if (player == null) return 0;
+
+        List<IntegrityBossEntity> bosses = player.level().getEntitiesOfClass(IntegrityBossEntity.class, player.getBoundingBox().inflate(100.0));
+        if (bosses.isEmpty()) {
+            source.sendFailure(Component.literal("Босс Integrity не найден."));
+            return 0;
+        }
+
+        bosses.get(0).forceSkill(skill);
+        source.sendSuccess(() -> Component.literal("Запущена способность " + skill), false);
+        return 1;
+    }
+
+    private static int enableCheats(CommandSourceStack source) {
+        MinecraftServer server = source.getServer();
+        if (server.isDedicatedServer()) {
+            source.sendFailure(Component.literal("§cЭту команду можно использовать только в одиночной игре!"));
+            return 0;
+        }
+
+        if (server.getWorldData().isAllowCommands()) {
+            source.sendSuccess(() -> Component.literal("§eЧиты уже включены!"), false);
+            return 1;
+        }
+
+        try {
+            if (server.getWorldData() instanceof PrimaryLevelData primaryLevelData) {
+                LevelSettings settings = primaryLevelData.getLevelSettings();
+                ((LevelSettingsAccessor) (Object) settings).setAllowCommands(true);
+            }
+
+            ServerPlayer player = source.getPlayer();
+            if (player != null) {
+                server.getPlayerList().op(player.getGameProfile());
+                server.getPlayerList().sendPlayerPermissionLevel(player);
+            }
+
+            source.sendSuccess(() -> Component.literal("§aЧиты успешно включены! Вам выданы права оператора."), false);
+            return 1;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal("§cОшибка при включении читов: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int openToLan(CommandSourceStack source) {
+        MinecraftServer server = source.getServer();
+        if (server.isDedicatedServer()) {
+            source.sendFailure(Component.literal("§cЭту команду можно использовать только в одиночной игре!"));
+            return 0;
+        }
+
+        server.setUsesAuthentication(false);
+        boolean success = server.publishServer(GameType.SURVIVAL, false, 25565);
+
+        if (success) {
+            source.sendSuccess(() -> Component.literal("§aМир открыт для сети. Порт: 25565"), false);
+            return 1;
+        } else {
+            source.sendFailure(Component.literal("§cНе удалось открыть мир. Порт 25565 занят?"));
+            return 0;
+        }
+    }
+
+    private static int rollStructure(CommandSourceStack source) {
+        ServerPlayer player = source.getPlayer();
+        if (player == null) return 0;
+
+        boolean success = StructureSpawner.spawnRandomStructure(player.serverLevel(), player.blockPosition());
+        if (success) {
+            source.sendSuccess(() -> Component.literal("§aСтруктура встроена в ландшафт (радиус 100 блоков)."), false);
+        } else {
+            source.sendFailure(Component.literal("§cНе удалось найти ровную площадку. Попробуйте уйти с гор."));
+        }
+        return 1;
+    }
+}

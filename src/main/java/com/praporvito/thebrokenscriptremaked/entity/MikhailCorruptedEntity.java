@@ -2,6 +2,8 @@ package com.praporvito.thebrokenscriptremaked.entity;
 
 import com.praporvito.thebrokenscriptremaked.network.MikhailIntroPayload;
 import com.praporvito.thebrokenscriptremaked.sound.ModSounds;
+import com.praporvito.thebrokenscriptremaked.util.EntityVisionUtil;
+import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.syncher.EntityDataAccessor;
@@ -9,14 +11,12 @@ import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
-import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
 import software.bernie.geckolib.animatable.GeoEntity;
 import software.bernie.geckolib.animatable.instance.AnimatableInstanceCache;
@@ -28,11 +28,6 @@ import software.bernie.geckolib.util.GeckoLibUtil;
 import java.util.Random;
 import java.util.UUID;
 
-/**
- * Corrupted Михаил. Появляется через 3 дня после повреждённого.
- * Стоит в ~40 блоках (stalk/help), при приближении запускает transform-интро,
- * затем angry, идёт к игроку и кикает его.
- */
 public class MikhailCorruptedEntity extends PathfinderMob implements GeoEntity {
     private final AnimatableInstanceCache cache = GeckoLibUtil.createInstanceCache(this);
     private static final Random RANDOM = new Random();
@@ -51,6 +46,12 @@ public class MikhailCorruptedEntity extends PathfinderMob implements GeoEntity {
             SynchedEntityData.defineId(MikhailCorruptedEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> DATA_VARIANT =
             SynchedEntityData.defineId(MikhailCorruptedEntity.class, EntityDataSerializers.INT);
+
+    private static final RawAnimation STALK = RawAnimation.begin().thenLoop("stalk");
+    private static final RawAnimation HELP = RawAnimation.begin().thenLoop("help");
+    private static final RawAnimation TRANSFORM = RawAnimation.begin().thenPlay("transform");
+    private static final RawAnimation ANGRY = RawAnimation.begin().thenPlay("angry");
+    private static final RawAnimation WALK = RawAnimation.begin().thenLoop("walk");
 
     private int stateTicks = 0;
     private int repathCooldown = 0;
@@ -83,7 +84,6 @@ public class MikhailCorruptedEntity extends PathfinderMob implements GeoEntity {
     public void setState(int state) { this.entityData.set(DATA_STATE, state); }
     public int getVariant() { return this.entityData.get(DATA_VARIANT); }
     public void setVariant(int variant) { this.entityData.set(DATA_VARIANT, variant); }
-
     @Override
     public void tick() {
         super.tick();
@@ -94,16 +94,14 @@ public class MikhailCorruptedEntity extends PathfinderMob implements GeoEntity {
 
         switch (getState()) {
             case STATE_IDLE -> {
-                face(player);
-                this.getNavigation().stop();
-                this.setDeltaMovement(0, this.getDeltaMovement().y, 0);
+                EntityVisionUtil.faceTarget(this, player);
+                stopMovement();
                 if (this.distanceTo(player) <= TRIGGER_DISTANCE) {
                     beginIntro(player);
                 }
             }
             case STATE_INTRO -> {
-                this.getNavigation().stop();
-                this.setDeltaMovement(0, this.getDeltaMovement().y, 0);
+                stopMovement();
                 freezeAndLook(player);
                 this.stateTicks++;
                 if (!this.crunchPlayed && this.stateTicks >= CRUNCH_DELAY) {
@@ -115,23 +113,16 @@ public class MikhailCorruptedEntity extends PathfinderMob implements GeoEntity {
                 if (this.stateTicks >= INTRO_DURATION) {
                     this.stateTicks = 0;
                     setState(STATE_ANGRY);
-                    if (player instanceof ServerPlayer sp) {
-                        PacketDistributor.sendToPlayer(sp, new MikhailIntroPayload(this.getId()));
-                    }
                 }
             }
             case STATE_ANGRY -> {
-                this.getNavigation().stop();
-                this.setDeltaMovement(0, this.getDeltaMovement().y, 0);
+                stopMovement();
                 forceLook(player);
                 this.stateTicks++;
                 if (this.stateTicks >= ANGRY_DURATION) {
                     this.stateTicks = 0;
                     this.repathCooldown = 0;
                     setState(STATE_CHASE);
-                    if (player instanceof ServerPlayer sp) {
-                        PacketDistributor.sendToPlayer(sp, new MikhailIntroPayload(this.getId()));
-                    }
                 }
             }
             case STATE_CHASE -> {
@@ -151,6 +142,11 @@ public class MikhailCorruptedEntity extends PathfinderMob implements GeoEntity {
         }
     }
 
+    private void stopMovement() {
+        this.getNavigation().stop();
+        this.setDeltaMovement(0, this.getDeltaMovement().y, 0);
+    }
+
     private Player findTarget() {
         if (this.targetUuid != null) {
             Player p = this.level().getPlayerByUUID(this.targetUuid);
@@ -165,11 +161,9 @@ public class MikhailCorruptedEntity extends PathfinderMob implements GeoEntity {
         this.repathCooldown = 0;
         this.crunchPlayed = false;
         this.targetUuid = player.getUUID();
-        this.getNavigation().stop();
-        this.setDeltaMovement(0, this.getDeltaMovement().y, 0);
+        stopMovement();
 
         player.displayClientMessage(Component.literal("ERR_ММихаилл - НЕЕЕЕЕЕЕЕ-Е-Е-ЕЕ"), false);
-
         if (player instanceof ServerPlayer sp) {
             PacketDistributor.sendToPlayer(sp, new MikhailIntroPayload(this.getId()));
         }
@@ -183,32 +177,9 @@ public class MikhailCorruptedEntity extends PathfinderMob implements GeoEntity {
     }
 
     private void forceLook(Player player) {
-        Vec3 eye = player.getEyePosition();
-        Vec3 target = this.getBoundingBox().getCenter();
-        double dx = target.x - eye.x;
-        double dy = target.y - eye.y;
-        double dz = target.z - eye.z;
-        double horizontal = Math.sqrt(dx * dx + dz * dz);
-
-        float yaw = (float) (Mth.atan2(dz, dx) * (180.0D / Math.PI)) - 90.0F;
-        float pitch = (float) (-(Mth.atan2(dy, horizontal) * (180.0D / Math.PI)));
-
-        player.setYRot(yaw);
-        player.setYHeadRot(yaw);
-        player.setXRot(pitch);
-        player.yRotO = yaw;
-        player.yHeadRotO = yaw;
-        player.xRotO = pitch;
-    }
-
-    private void face(Player player) {
-        double dx = player.getX() - this.getX();
-        double dz = player.getZ() - this.getZ();
-        float yaw = (float) (Mth.atan2(dz, dx) * (180.0D / Math.PI)) - 90.0F;
-        this.setYRot(yaw);
-        this.setYHeadRot(yaw);
-        this.yBodyRot = yaw;
-        this.yHeadRot = yaw;
+        if (player instanceof ServerPlayer sp) {
+            sp.lookAt(EntityAnchorArgument.Anchor.EYES, this.getBoundingBox().getCenter());
+        }
     }
 
     @Override
@@ -230,12 +201,6 @@ public class MikhailCorruptedEntity extends PathfinderMob implements GeoEntity {
         this.kicked = tag.getBoolean("Kicked");
         this.targetUuid = tag.hasUUID("Target") ? tag.getUUID("Target") : null;
     }
-
-    private static final RawAnimation STALK = RawAnimation.begin().thenLoop("stalk");
-    private static final RawAnimation HELP = RawAnimation.begin().thenLoop("help");
-    private static final RawAnimation TRANSFORM = RawAnimation.begin().thenPlay("transform");
-    private static final RawAnimation ANGRY = RawAnimation.begin().thenPlay("angry");
-    private static final RawAnimation WALK = RawAnimation.begin().thenLoop("walk");
 
     @Override
     public void registerControllers(AnimatableManager.ControllerRegistrar controllers) {

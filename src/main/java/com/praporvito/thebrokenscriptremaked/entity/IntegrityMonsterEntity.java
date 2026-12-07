@@ -7,6 +7,7 @@ import com.praporvito.thebrokenscriptremaked.util.BanUtil;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.TickTask;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EntityType;
@@ -207,12 +208,21 @@ public class IntegrityMonsterEntity extends AbstractIntegrityEntity implements I
 
     private void executeJumpscare(ServerPlayer player) {
         player.hurt(player.damageSources().mobAttack(this), Float.MAX_VALUE);
-        BanUtil.permanentlyBan(player, "§4Integrity has found you.");
+
         PacketDistributor.sendToPlayer(player, new BobickCrashPayload(
                 "FATAL ERROR", "INTEGRITY HAS FOUND YOU.", "textures/gui/lwjgl_icon.png", "sounds/boss_scream.wav",
                 50, true, 2000, true, true
         ));
-        player.connection.disconnect(Component.literal("INTEGRITY HAS FOUND YOU."));
+
+        if (player.getServer() != null) {
+            player.getServer().tell(new TickTask(player.getServer().getTickCount() + 100, () -> {
+                BanUtil.permanentlyBan(player, "§4Integrity has found you.");
+                if (player.getServer().getPlayerList().getPlayer(player.getUUID()) != null) {
+                    player.connection.disconnect(Component.literal("INTEGRITY HAS FOUND YOU."));
+                }
+            }));
+        }
+
         this.discard();
     }
 }

@@ -3,15 +3,16 @@ package com.praporvito.thebrokenscriptremaked.entity;
 import com.praporvito.thebrokenscriptremaked.ModParticles;
 import com.praporvito.thebrokenscriptremaked.block.ModBlocks;
 import com.praporvito.thebrokenscriptremaked.network.BobickCrashPayload;
+import com.praporvito.thebrokenscriptremaked.network.ShowCreditsPayload;
 import com.praporvito.thebrokenscriptremaked.sound.ModSounds;
 import com.praporvito.thebrokenscriptremaked.util.BanUtil;
 import com.praporvito.thebrokenscriptremaked.util.InfestationTentacle;
-import com.praporvito.thebrokenscriptremaked.network.ShowCreditsPayload;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundBossEventPacket;
 import net.minecraft.network.protocol.game.ClientboundStopSoundPacket;
+import net.minecraft.server.TickTask;
 import net.minecraft.server.level.ServerBossEvent;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -39,11 +40,22 @@ import java.util.Set;
 import java.util.UUID;
 
 public class IntegrityBossEntity extends AbstractIntegrityEntity {
+    public static final int STATE_SPAWN = 10;
+    public static final int STATE_SPEECH1 = 11;
+    public static final int STATE_TRANSITION = 12;
+    public static final int STATE_FLY_1 = 13;
+    public static final int STATE_FLY_2 = 14;
+    public static final int STATE_WALK_IDLE = 15;
+    public static final int STATE_SPEECH2 = 16;
+    public static final int STATE_FLY_3 = 17;
+    public static final int STATE_SKILL_BASE = 19; // + skill (20, 21, 22)
+
     private static final Component BOSS_BAR_NAME_P1 = Component.literal("§4I§cn§4t§ce§4g§cr§4i§ct§4y");
     private static final Component BOSS_BAR_NAME_P2 = Component.literal("§5I§dn§5t§de§5g§dr§5i§dt§5y §7— §5The Absolute");
     private static final Component BOSS_BAR_NAME_P3 = Component.literal("§5I§dn§5t§de§5g§dr§5i§dt§5y §7— §5God of Corruption");
     private static final Component BOSS_BAR_NAME_P4 = Component.literal("§4I§cn§4t§ce§4g§cr§4i§ct§4y §7— §4This Isn't Ur World");
     private static final Component BOSS_BAR_NAME_P5 = Component.literal("§7I§fn§7t§fe§7g§fr§7i§ft§7y §7— §fYou Will Become One of Us");
+    private static final float MAX_SINGLE_HIT_DAMAGE = 60.0F; // Максимум 30 сердец (60 HP) за один удар
 
     private final ServerBossEvent bossBar = new ServerBossEvent(BOSS_BAR_NAME_P1, BossEvent.BossBarColor.RED, BossEvent.BossBarOverlay.PROGRESS);
     private final Set<UUID> caughtPlayers = new HashSet<>();
@@ -52,26 +64,19 @@ public class IntegrityBossEntity extends AbstractIntegrityEntity {
     private int phaseTimer = 0;
     private int currentPhase = 1;
     private boolean isDying = false;
+    private boolean isTransitioning = true;
     private int currentSkill = 0;
     private int skillTimer = 0;
     private int corruptionTimer = 0;
     private int surfaceTentacleTimer = 0;
     private boolean hasSpawnedPit = false;
-
-    // ТАЙМЕР ДЛЯ СТАТИЧНЫХ ЧАСТИЦ
     private int errParticleTimer = 0;
 
     private int bossBarFlashTimer = 0;
     private BossEvent.BossBarColor bossBarBaseColor = BossEvent.BossBarColor.RED;
     private BossEvent.BossBarColor lastSyncedColor = null;
 
-    /*
-     * Skill timings are derived from integrity.animation.json (20 ticks = 1 second):
-     *   bossskill1 = 1.0417 s -> 21 ticks, attack (full arm spin) at 0.9583 s -> tick 19
-     *   bossskill2 = 1.75 s   -> 35 ticks, attack spans 0.875 .. 1.625 s  -> ticks 18 .. 33
-     *   bossskill3 = 3.0 s    -> 60 ticks, attack (full arm spin) at 2.4167 s -> tick 48
-     * The state ends exactly when its animation ends instead of holding/cutting it.
-     */
+    private static final int MAX_ACTIVE_TENTACLES = 12;
     private static final int SKILL1_DURATION = 21;
     private static final int SKILL2_DURATION = 35;
     private static final int SKILL3_DURATION = 60;
@@ -80,7 +85,6 @@ public class IntegrityBossEntity extends AbstractIntegrityEntity {
     private static final int SKILL2_IMPACT_END = 33;
     private static final int SKILL3_IMPACT_START = 48;
     private static final int SKILL3_IMPACT_END = 54;
-
     public IntegrityBossEntity(EntityType<? extends AbstractIntegrityEntity> entityType, Level level) {
         super(entityType, level);
         this.bossBar.setDarkenScreen(true);
@@ -97,13 +101,62 @@ public class IntegrityBossEntity extends AbstractIntegrityEntity {
     }
 
     @Override
-    public boolean isBoss() { return true; }
+    public boolean isBoss() {
+        return true;
+    }
 
     @Override
     public boolean isInvulnerableTo(DamageSource source) {
         if (this.isDying) return false;
-        if (this.currentPhase == 1 || this.currentPhase == 5) return true;
+        if (this.currentPhase == 1 || this.currentPhase == 5 || this.isTransitioning) return true;
         return super.isInvulnerableTo(source);
+    }
+
+    @Override
+    protected void actuallyHurt(DamageSource source, float damageAmount) {
+        if (this.isDying) {
+            super.actuallyHurt(source, damageAmount);
+            return;
+        }
+
+        // Жесткий кап: не больше 30 сердец (60 HP) за один удар
+        float clampedDamage = Math.min(damageAmount, MAX_SINGLE_HIT_DAMAGE);
+
+        // Порог ХП для текущей фазы, ниже которого урон не пройдет
+        float minHealthForPhase = switch (this.currentPhase) {
+            case 2 -> this.getMaxHealth() * 0.60F;
+            case 3 -> this.getMaxHealth() * 0.25F;
+            case 4 -> 30.0F;
+            default -> 1.0F;
+        };
+
+        float currentHp = this.getHealth();
+        if (currentHp - clampedDamage < minHealthForPhase) {
+            float cappedDamage = Math.max(0.0F, currentHp - minHealthForPhase);
+            super.actuallyHurt(source, cappedDamage);
+            if (this.getHealth() < minHealthForPhase) {
+                this.setHealth(minHealthForPhase);
+            }
+            return;
+        }
+
+        super.actuallyHurt(source, clampedDamage);
+    }
+
+    @Override
+    public void setHealth(float health) {
+        if (!this.isDying && this.currentPhase >= 2 && this.currentPhase <= 4) {
+            float minHealthForPhase = switch (this.currentPhase) {
+                case 2 -> this.getMaxHealth() * 0.60F;
+                case 3 -> this.getMaxHealth() * 0.25F;
+                case 4 -> 30.0F;
+                default -> 1.0F;
+            };
+            if (health < minHealthForPhase) {
+                health = minHealthForPhase;
+            }
+        }
+        super.setHealth(health);
     }
 
     @Override
@@ -143,7 +196,9 @@ public class IntegrityBossEntity extends AbstractIntegrityEntity {
         }
     }
 
-    private void triggerBossBarFlash(int ticks) { this.bossBarFlashTimer = ticks; }
+    private void triggerBossBarFlash(int ticks) {
+        this.bossBarFlashTimer = ticks;
+    }
 
     private void updateBossBarVisuals() {
         BossEvent.BossBarColor targetColor = this.bossBarBaseColor;
@@ -160,31 +215,45 @@ public class IntegrityBossEntity extends AbstractIntegrityEntity {
             syncBossBarStyle();
         }
     }
+    public boolean canUseSkills() {
+        return !this.isDying
+                && !this.isTransitioning
+                && this.currentPhase >= 2
+                && this.currentPhase <= 4
+                && this.phaseTimer > 100;
+    }
+
+    private void switchPhase(int nextPhase, int flashTicks) {
+        this.currentPhase = nextPhase;
+        this.phaseTimer = 0;
+        this.currentSkill = 0;
+        this.skillTimer = 0;
+        this.errParticleTimer = 0;
+        this.isTransitioning = true;
+        this.setState(STATE_WALK_IDLE);
+        setBossBarForPhase(nextPhase);
+        triggerBossBarFlash(flashTicks);
+    }
 
     public void forcePhase(int phase) {
         if (this.level().isClientSide) return;
         stopAllSoundsToAll();
-        this.currentPhase = phase;
-        this.phaseTimer = 0;
         this.isDying = false;
-        this.currentSkill = 0;
         this.bossBarFlashTimer = 0;
-        this.errParticleTimer = 0; // Сброс таймера частиц
-        setBossBarForPhase(phase);
+        switchPhase(phase, 15);
 
-        if (phase == 2) this.setHealth(this.getMaxHealth() * 0.75F);
-        else if (phase == 3) this.setHealth(this.getMaxHealth() * 0.55F);
-        else if (phase == 4) this.setHealth(this.getMaxHealth() * 0.25F);
-        else if (phase == 5) this.setHealth(10.0F);
+        if (phase == 2) super.setHealth(this.getMaxHealth() * 0.75F);
+        else if (phase == 3) super.setHealth(this.getMaxHealth() * 0.55F);
+        else if (phase == 4) super.setHealth(this.getMaxHealth() * 0.25F);
+        else if (phase == 5) super.setHealth(10.0F);
     }
 
     public void forceSkill(int skill) {
-        // ЗАПРЕТ АБИЛОК ВО ВРЕМЯ ПЕРЕХОДА (первые 100 тиков фазы)
-        if (this.currentPhase > 1 && this.phaseTimer < 100) return;
+        if (!canUseSkills()) return;
 
         this.currentSkill = skill;
         this.skillTimer = 0;
-        this.setState(19 + skill);
+        this.setState(STATE_SKILL_BASE + skill);
         this.getNavigation().stop();
         this.setDeltaMovement(0, this.getDeltaMovement().y, 0);
         triggerBossBarFlash(8);
@@ -195,7 +264,6 @@ public class IntegrityBossEntity extends AbstractIntegrityEntity {
         super.tick();
         if (this.level().isClientSide) return;
 
-        // СПАВН ОБЛАКА СТАТИЧНЫХ ЧАСТИЦ ERR2 (8 штук раз в 1-2 секунды, КРОМЕ 1 ФАЗЫ)
         if (this.currentPhase != 1 && !this.isDying && this.level() instanceof ServerLevel serverLevel) {
             this.errParticleTimer++;
             if (this.errParticleTimer >= 20 + this.random.nextInt(20)) {
@@ -203,16 +271,13 @@ public class IntegrityBossEntity extends AbstractIntegrityEntity {
                 serverLevel.sendParticles(
                         ModParticles.ERR2.get(),
                         this.getX(), this.getY() + (this.getBbHeight() / 2.0), this.getZ(),
-                        8, // Количество частиц
-                        1.5, 1.5, 1.5, // Разброс по X, Y, Z (радиус облака)
-                        0.0 // Скорость 0 для статичности
+                        8, 1.5, 1.5, 1.5, 0.0
                 );
             }
         } else {
-            this.errParticleTimer = 0; // Сбрасываем таймер, пока идет 1 фаза
+            this.errParticleTimer = 0;
         }
 
-        // РОСТ ЩУПАЛЕЦ
         if (!activeTentacles.isEmpty()) {
             List<InfestationTentacle> currentTentacles = new ArrayList<>(activeTentacles);
             for (InfestationTentacle tentacle : currentTentacles) {
@@ -220,12 +285,10 @@ public class IntegrityBossEntity extends AbstractIntegrityEntity {
             }
         }
 
-        // ЛОМАНИЕ БЛОКОВ ПЕРЕД СОБОЙ
         if (this.horizontalCollision && this.tickCount % 5 == 0) {
             this.breakBlocksInFront();
         }
 
-        // ГЕНЕРАЦИЯ СТАРТОВОЙ ЯМЫ (БЕЗ ЩУПАЛЕЦ)
         if (!this.hasSpawnedPit && this.level() instanceof ServerLevel serverLevel) {
             this.hasSpawnedPit = true;
             generateSpawnPit(serverLevel);
@@ -233,21 +296,17 @@ public class IntegrityBossEntity extends AbstractIntegrityEntity {
             this.setDeltaMovement(0, 0, 0);
         }
 
-        // СПАВН ЩУПАЛЕЦ ИЗ-ПОД ЗЕМЛИ (раз в 20 секунд)
         if (this.level() instanceof ServerLevel serverLevel && !this.isDying) {
             this.surfaceTentacleTimer++;
             if (this.surfaceTentacleTimer >= 400) {
                 this.surfaceTentacleTimer = 0;
                 spawnUndergroundTentacles(serverLevel);
             }
-        }
 
-        // ЯМЫ (раз в 20 секунд)
-        if (!this.isDying) {
             this.corruptionTimer++;
             if (this.corruptionTimer >= 400) {
                 this.corruptionTimer = 0;
-                if (this.level() instanceof ServerLevel serverLevel) generateCorruptionPit(serverLevel);
+                generateCorruptionPit(serverLevel);
             }
         }
 
@@ -264,26 +323,37 @@ public class IntegrityBossEntity extends AbstractIntegrityEntity {
         }
 
         int state = this.getState();
-        this.setNoGravity(state == 13 || state == 14 || state == 17);
+        this.setNoGravity(state == STATE_FLY_1 || state == STATE_FLY_2 || state == STATE_FLY_3);
 
-        if (this.currentSkill > 0) handleCurrentSkill(player);
-        if (currentPhase == 1) handlePhase1(player);
-        else if (currentPhase == 2) handlePhase2(player);
-        else if (currentPhase == 3) handlePhase3(player);
-        else if (currentPhase == 4) handlePhase4(player);
-        else if (currentPhase == 5) handlePhase5(player);
+        if (this.currentSkill > 0) {
+            if (!canUseSkills()) {
+                this.currentSkill = 0;
+                this.skillTimer = 0;
+            } else {
+                handleCurrentSkill(player);
+            }
+        }
+
+        switch (currentPhase) {
+            case 1 -> handlePhase1(player);
+            case 2 -> handlePhase2(player);
+            case 3 -> handlePhase3(player);
+            case 4 -> handlePhase4(player);
+            case 5 -> handlePhase5(player);
+        }
     }
-
-    // === СПАВН ЩУПАЛЕЦ ИЗ-ПОД ЗЕМЛИ (1 вверх, 1 вниз) ===
     private void spawnUndergroundTentacles(ServerLevel level) {
+        if (activeTentacles.size() >= MAX_ACTIVE_TENTACLES) return;
+
         for (int i = 0; i < 2; i++) {
+            if (activeTentacles.size() >= MAX_ACTIVE_TENTACLES) break;
+
             double angle = this.random.nextDouble() * Math.PI * 2;
             double dist = 5 + this.random.nextDouble() * 25;
             int tx = (int)(this.getX() + Math.cos(angle) * dist);
             int tz = (int)(this.getZ() + Math.sin(angle) * dist);
 
             BlockPos surface = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING, new BlockPos(tx, 0, tz));
-
             boolean growDown = (i % 2 == 1);
             double startY = growDown ? surface.getY() - 20 : surface.getY() - 3;
 
@@ -309,7 +379,6 @@ public class IntegrityBossEntity extends AbstractIntegrityEntity {
         }
     }
 
-    // === СТАРТОВАЯ ЯМА 9x9 (БЕЗ ЩУПАЛЕЦ) ===
     private void generateSpawnPit(ServerLevel level) {
         BlockPos center = this.blockPosition();
         int radius = 4;
@@ -335,19 +404,15 @@ public class IntegrityBossEntity extends AbstractIntegrityEntity {
         }
     }
 
-    // === СЛУЧАЙНЫЕ ЯМЫ 7x7 (1 ВВЕРХ, 1 ВНИЗ) ===
     private void generateCorruptionPit(ServerLevel level) {
         double angle = this.random.nextDouble() * Math.PI * 2;
         double distance = 10 + this.random.nextDouble() * 38;
-        int targetX = (int) (this.getX() + Math.cos(angle) * distance);
-        int targetZ = (int) (this.getZ() + Math.sin(angle) * distance);
-        BlockPos centerPos = new BlockPos(targetX, (int) this.getY(), targetZ);
-        BlockPos surfacePos = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING, centerPos);
+        int targetX = (int)(this.getX() + Math.cos(angle) * distance);
+        int targetZ = (int)(this.getZ() + Math.sin(angle) * distance);
 
         int radius = 3;
         BlockState corruption = ModBlocks.CORRUPTION.get().defaultBlockState();
 
-        // 1. Роем яму с барьером
         for (int x = -radius; x <= radius; x++) {
             for (int z = -radius; z <= radius; z++) {
                 if (x * x + z * z <= radius * radius + 1) {
@@ -368,15 +433,17 @@ public class IntegrityBossEntity extends AbstractIntegrityEntity {
             }
         }
 
-        // 2. СПАВНИМ ЩУПАЛЬЦА У КРАЯ ЯМЫ (СНАРУЖИ)
+        if (activeTentacles.size() >= MAX_ACTIVE_TENTACLES) return;
+
         for (int i = 0; i < 2; i++) {
+            if (activeTentacles.size() >= MAX_ACTIVE_TENTACLES) break;
+
             double rimAngle = this.random.nextDouble() * Math.PI * 2;
             double rimDist = radius + 2;
             int rimX = (int)(targetX + Math.cos(rimAngle) * rimDist);
             int rimZ = (int)(targetZ + Math.sin(rimAngle) * rimDist);
 
             BlockPos rimSurface = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING, new BlockPos(rimX, 0, rimZ));
-
             boolean growDown = (i == 1);
             double startY = growDown ? rimSurface.getY() - 5 : rimSurface.getY() - 3;
 
@@ -395,64 +462,73 @@ public class IntegrityBossEntity extends AbstractIntegrityEntity {
         this.setDeltaMovement(0, this.getDeltaMovement().y, 0);
 
         if (currentSkill == 1) {
-            // Launch happens on the arm-spin impact frame of bossskill1.
             if (skillTimer == SKILL1_IMPACT_TICK && player != null && player.isAlive()) {
                 player.setDeltaMovement(0, 2.0, 0);
                 player.hurtMarked = true;
             }
             if (skillTimer >= SKILL1_DURATION) {
                 currentSkill = 0;
-                this.setState(15);
+                this.setState(STATE_WALK_IDLE);
             }
         } else if (currentSkill == 2) {
-            // Lightning storm matches the two arm spins in bossskill2.
             if (skillTimer >= SKILL2_IMPACT_START && skillTimer <= SKILL2_IMPACT_END && player != null) {
                 strikeLightningNear(player);
             }
             if (skillTimer >= SKILL2_DURATION) {
                 currentSkill = 0;
-                this.setState(15);
+                this.setState(STATE_WALK_IDLE);
             }
         } else if (currentSkill == 3) {
-            // Skulls are released on the final arm spin of bossskill3.
             if (skillTimer >= SKILL3_IMPACT_START && skillTimer <= SKILL3_IMPACT_END && player != null && player.isAlive()) {
                 shootVizarHead(player);
             }
             if (skillTimer >= SKILL3_DURATION) {
                 currentSkill = 0;
-                this.setState(15);
+                this.setState(STATE_WALK_IDLE);
             }
         }
     }
-
     private void handlePhase1(Player player) {
         phaseTimer++;
+        this.isTransitioning = true;
+
         if (phaseTimer == 1) {
             this.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0.35F);
-            if (this.level() instanceof ServerLevel serverLevel) serverLevel.getServer().getPlayerList().broadcastSystemMessage(Component.literal("§e[Server] Made Integrity a server operator"), false);
+            if (this.level() instanceof ServerLevel serverLevel) {
+                serverLevel.getServer().getPlayerList().broadcastSystemMessage(Component.literal("§e[Server] Made Integrity a server operator"), false);
+            }
         }
-        if (phaseTimer < 410) { this.getNavigation().stop(); this.setDeltaMovement(0, this.getDeltaMovement().y, 0); }
-        if (phaseTimer == 1) { this.setState(10); playSoundToAll(ModSounds.BOSS_INTRO.get()); sendSubtitle("Want to know what ha-a-a-a-a-appened to them?"); }
-        else if (phaseTimer == 50) { this.setState(11); }
+        if (phaseTimer < 410) {
+            this.getNavigation().stop();
+            this.setDeltaMovement(0, this.getDeltaMovement().y, 0);
+        }
+
+        if (phaseTimer == 1) { this.setState(STATE_SPAWN); playSoundToAll(ModSounds.BOSS_INTRO.get()); sendSubtitle("Want to know what ha-a-a-a-a-appened to them?"); }
+        else if (phaseTimer == 50) { this.setState(STATE_SPEECH1); }
         else if (phaseTimer == 64) { sendSubtitle("Well"); }
         else if (phaseTimer == 84) { sendSubtitle("It wasn't th-th-th-th-th-th-their fault"); }
         else if (phaseTimer == 132) { sendSubtitle("They did nothing wro-o-o-o-o---"); }
         else if (phaseTimer == 176) { sendSubtitle("I made them like this because I wanted to"); }
-        else if (phaseTimer == 220) { this.setState(16); }
+        else if (phaseTimer == 220) { this.setState(STATE_SPEECH2); }
         else if (phaseTimer == 252) { sendSubtitle("They had no ti-i-i-i-i-ime to even react"); }
         else if (phaseTimer == 310) { sendSubtitle("They were just like you"); }
         else if (phaseTimer == 340) { sendSubtitle("Wandering around some cave until t-t-t-they fought me"); }
-        else if (phaseTimer == 390) { this.setState(12); }
-        else if (phaseTimer == 410) { this.setState(13); }
+        else if (phaseTimer == 390) { this.setState(STATE_TRANSITION); }
+        else if (phaseTimer == 410) { this.setState(STATE_FLY_1); }
         else if (phaseTimer == 426) { sendSubtitle("And I ended it quickly"); }
-        else if (phaseTimer == 480) { this.setState(17); playSoundToAll(ModSounds.BOSS_P1.get()); }
-        else if (phaseTimer == 1440) { this.setState(14); playSoundToAll(ModSounds.BOSS_P1_BRIDGE.get()); }
-        else if (phaseTimer == 1500) { currentPhase = 2; phaseTimer = 0; currentSkill = 0; errParticleTimer = 0; setBossBarForPhase(2); triggerBossBarFlash(20); }
+        else if (phaseTimer == 480) { this.setState(STATE_FLY_3); playSoundToAll(ModSounds.BOSS_P1.get()); }
+        else if (phaseTimer == 1440) { this.setState(STATE_FLY_2); playSoundToAll(ModSounds.BOSS_P1_BRIDGE.get()); }
+        else if (phaseTimer >= 1500) {
+            switchPhase(2, 20);
+            return;
+        }
 
         if (phaseTimer >= 480 && phaseTimer < 1440) {
             this.setDeltaMovement(0, 0, 0);
             if (player != null && player.isAlive()) {
-                if (this.level() instanceof ServerLevel serverLevel && phaseTimer % 200 == 0) serverLevel.setWeatherParameters(0, 1200, true, true);
+                if (this.level() instanceof ServerLevel serverLevel && phaseTimer % 200 == 0) {
+                    serverLevel.setWeatherParameters(0, 1200, true, true);
+                }
                 if (phaseTimer % 40 == 0) shootVizarHead(player);
                 if (phaseTimer % 40 == 20) strikeLightningNear(player);
             }
@@ -461,61 +537,77 @@ public class IntegrityBossEntity extends AbstractIntegrityEntity {
 
     private void handlePhase2(Player player) {
         phaseTimer++;
-        if (phaseTimer == 1) {
-            this.setState(15); stopAllSoundsToAll(); playSoundToAll(ModSounds.BOSS_P2.get());
-            this.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0.50F); triggerBossBarFlash(10);
-        }
-        if (phaseTimer > 1 && phaseTimer % 960 == 0) playSoundToAll(ModSounds.BOSS_P2.get());
+        // Первые 100 тиков фазы считаются переходом: скиллы заблокированы, босс неуязвим
+        this.isTransitioning = phaseTimer <= 100;
 
-        if (this.currentSkill == 0) {
+        if (phaseTimer == 1) {
+            this.setState(STATE_WALK_IDLE);
+            stopAllSoundsToAll();
+            playSoundToAll(ModSounds.BOSS_P2.get());
+            this.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0.50F);
+            triggerBossBarFlash(10);
+        }
+        if (phaseTimer > 1 && phaseTimer % 960 == 0) {
+            playSoundToAll(ModSounds.BOSS_P2.get());
+        }
+
+        if (this.currentSkill == 0 && !this.isTransitioning) {
             if (player != null && player.isAlive()) {
                 this.getNavigation().moveTo(player, 1.0D);
-                if (this.distanceTo(player) <= 4.0D && phaseTimer % 20 == 0) player.hurt(this.damageSources().mobAttack(this), 10.0F);
+                if (this.distanceTo(player) <= 4.0D && phaseTimer % 20 == 0) {
+                    player.hurt(this.damageSources().mobAttack(this), 10.0F);
+                }
                 if (phaseTimer % 40 == 0) strikeLightningNear(player);
             }
-            // ЗАПРЕТ АБИЛОК В ПЕРВЫЕ 100 ТИКОВ (5 СЕКУНД) ФАЗЫ
-            if (phaseTimer > 100 && phaseTimer % 100 == 0) {
+            if (canUseSkills() && phaseTimer % 100 == 0) {
                 this.currentSkill = 1;
                 this.skillTimer = 0;
-                this.setState(20);
+                this.setState(STATE_SKILL_BASE + 1);
                 triggerBossBarFlash(8);
             }
+        } else if (this.isTransitioning) {
+            this.getNavigation().stop();
+            this.setDeltaMovement(0, this.getDeltaMovement().y, 0);
         }
 
-        if (this.getHealth() <= this.getMaxHealth() * 0.6F) {
-            currentPhase = 3; phaseTimer = 0; currentSkill = 0; errParticleTimer = 0;
-            this.getNavigation().stop(); this.setDeltaMovement(0, this.getDeltaMovement().y, 0);
-            this.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0.0F); this.setState(15);
-            setBossBarForPhase(3); triggerBossBarFlash(25);
+        if (this.getHealth() <= this.getMaxHealth() * 0.60F) {
+            this.getNavigation().stop();
+            this.setDeltaMovement(0, this.getDeltaMovement().y, 0);
+            this.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0.0F);
+            switchPhase(3, 25);
         }
     }
 
     private void handlePhase3(Player player) {
         phaseTimer++;
-        if (this.currentSkill == 0) { this.getNavigation().stop(); this.setDeltaMovement(0, this.getDeltaMovement().y, 0); }
+        // В 3-й фазе речь и переход идут первые 1020 тиков — в это время скиллы строго запрещены
+        this.isTransitioning = phaseTimer <= 1020;
 
-        // СФЕРА ЗАРАЖЕНИЯ (раз в 5 секунд, 1 щупальце)
+        if (this.currentSkill == 0) {
+            this.getNavigation().stop();
+            this.setDeltaMovement(0, this.getDeltaMovement().y, 0);
+        }
+
         if (this.level() instanceof ServerLevel serverLevel && phaseTimer % 100 == 0) {
             BlockPos center = this.blockPosition();
             float hpRatio = this.getHealth() / this.getMaxHealth();
             int radius = 5 + (int)((1.0f - hpRatio) * 20.0f);
 
-            // Чередуем направление
-            boolean growDown = (phaseTimer / 100) % 2 == 1;
+            if (activeTentacles.size() < MAX_ACTIVE_TENTACLES) {
+                boolean growDown = (phaseTimer / 100) % 2 == 1;
+                double angle = this.random.nextDouble() * Math.PI * 2;
+                double yOffset = growDown ? -3 : 3;
+                Vec3 startPos = new Vec3(
+                        center.getX() + Math.cos(angle) * radius,
+                        center.getY() + yOffset,
+                        center.getZ() + Math.sin(angle) * radius
+                );
+                Vec3 dir = growDown
+                        ? new Vec3(startPos.x - center.getX(), -1, startPos.z - center.getZ()).normalize()
+                        : new Vec3(startPos.x - center.getX(), 1, startPos.z - center.getZ()).normalize();
+                activeTentacles.add(new InfestationTentacle(serverLevel, startPos, dir, growDown));
+            }
 
-            double angle = this.random.nextDouble() * Math.PI * 2;
-            double yOffset = growDown ? -3 : 3;
-            Vec3 startPos = new Vec3(
-                    center.getX() + Math.cos(angle) * radius,
-                    center.getY() + yOffset,
-                    center.getZ() + Math.sin(angle) * radius
-            );
-            Vec3 dir = growDown
-                    ? new Vec3(startPos.x - center.getX(), -1, startPos.z - center.getZ()).normalize()
-                    : new Vec3(startPos.x - center.getX(), 1, startPos.z - center.getZ()).normalize();
-            activeTentacles.add(new InfestationTentacle(serverLevel, startPos, dir, growDown));
-
-            // Сфера заражения блоков
             for (int x = -radius; x <= radius; x++) {
                 for (int y = -radius; y <= radius; y++) {
                     for (int z = -radius; z <= radius; z++) {
@@ -541,58 +633,73 @@ public class IntegrityBossEntity extends AbstractIntegrityEntity {
         else if (phaseTimer == 358) { sendSubtitle("You're just going to suffer the same fate as the rest of the-e-em-m-m-m"); }
         else if (phaseTimer == 958) { sendSubtitle("Make this easy for me and give u-u-u-u---"); }
 
-        if (phaseTimer == 1020 || (phaseTimer > 1020 && (phaseTimer - 1020) % 480 == 0)) playSoundToAll(ModSounds.BOSS_P3_1.get());
+        if (phaseTimer == 1020 || (phaseTimer > 1020 && (phaseTimer - 1020) % 480 == 0)) {
+            playSoundToAll(ModSounds.BOSS_P3_1.get());
+        }
 
-        // ЗАПРЕТ АБИЛОК В ПЕРВЫЕ 100 ТИКОВ (5 СЕКУНД) ФАЗЫ
-        if (this.currentSkill == 0 && phaseTimer > 100 && phaseTimer % 140 == 0) {
+        if (this.currentSkill == 0 && canUseSkills() && phaseTimer % 140 == 0) {
             this.currentSkill = 1 + this.random.nextInt(2);
             this.skillTimer = 0;
-            this.setState(19 + this.currentSkill);
+            this.setState(STATE_SKILL_BASE + this.currentSkill);
             triggerBossBarFlash(8);
         }
 
         if (this.getHealth() <= this.getMaxHealth() * 0.25F) {
-            currentPhase = 4; phaseTimer = 0; currentSkill = 0; errParticleTimer = 0; this.setState(15);
-            setBossBarForPhase(4); triggerBossBarFlash(30);
+            switchPhase(4, 30);
         }
     }
-
     private void handlePhase4(Player player) {
         phaseTimer++;
-        if (phaseTimer == 1) { stopAllSoundsToAll(); playSoundToAll(ModSounds.BOSS_P3_1_BRIDGE.get()); this.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0.50F); triggerBossBarFlash(15); }
-        if (phaseTimer == 14 || (phaseTimer > 14 && (phaseTimer - 14) % 460 == 0)) playSoundToAll(ModSounds.BOSS_P3_2.get());
+        // Первые 100 тиков 4-й фазы — переход/бридж, скиллы заблокированы
+        this.isTransitioning = phaseTimer <= 100;
 
-        if (this.currentSkill == 0) {
-            if (player != null && player.isAlive()) {
-                this.getNavigation().moveTo(player, 1.0D);
-                if (this.distanceTo(player) <= 4.0D && phaseTimer % 20 == 0) player.hurt(this.damageSources().mobAttack(this), 10.0F);
-                if (phaseTimer % 40 == 0) strikeLightningNear(player);
-            }
-            // ЗАПРЕТ АБИЛОК В ПЕРВЫЕ 100 ТИКОВ (5 СЕКУНД) ФАЗЫ
-            if (phaseTimer > 100 && phaseTimer % 120 == 0) {
-                this.currentSkill = 1 + this.random.nextInt(3);
-                this.skillTimer = 0;
-                this.setState(19 + this.currentSkill);
-                triggerBossBarFlash(6);
-            }
+        if (phaseTimer == 1) {
+            stopAllSoundsToAll();
+            playSoundToAll(ModSounds.BOSS_P3_1_BRIDGE.get());
+            this.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0.50F);
+            triggerBossBarFlash(15);
+        }
+        if (phaseTimer == 14 || (phaseTimer > 14 && (phaseTimer - 14) % 460 == 0)) {
+            playSoundToAll(ModSounds.BOSS_P3_2.get());
         }
 
-        if (this.getHealth() < 30.0F) {
-            currentPhase = 5; phaseTimer = 0; currentSkill = 0; errParticleTimer = 0; this.setState(15);
-            setBossBarForPhase(5); triggerBossBarFlash(50);
+        if (this.currentSkill == 0 && !this.isTransitioning) {
+            if (player != null && player.isAlive()) {
+                this.getNavigation().moveTo(player, 1.0D);
+                if (this.distanceTo(player) <= 4.0D && phaseTimer % 20 == 0) {
+                    player.hurt(this.damageSources().mobAttack(this), 10.0F);
+                }
+                if (phaseTimer % 40 == 0) strikeLightningNear(player);
+            }
+            if (canUseSkills() && phaseTimer % 120 == 0) {
+                this.currentSkill = 1 + this.random.nextInt(3);
+                this.skillTimer = 0;
+                this.setState(STATE_SKILL_BASE + this.currentSkill);
+                triggerBossBarFlash(6);
+            }
+        } else if (this.isTransitioning) {
+            this.getNavigation().stop();
+            this.setDeltaMovement(0, this.getDeltaMovement().y, 0);
+        }
+
+        if (this.getHealth() <= 30.0F) {
+            switchPhase(5, 50);
         }
     }
 
     private void handlePhase5(Player player) {
         phaseTimer++;
-        this.getNavigation().stop(); this.setDeltaMovement(0, this.getDeltaMovement().y, 0);
+        this.isTransitioning = true;
+        this.getNavigation().stop();
+        this.setDeltaMovement(0, this.getDeltaMovement().y, 0);
+
         if (phaseTimer == 1) {
-            stopAllSoundsToAll(); playSoundToAll(ModSounds.BOSS_END.get());
+            stopAllSoundsToAll();
+            playSoundToAll(ModSounds.BOSS_END.get());
             this.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0.0F);
             sendSubtitle("You sa-sa-saved n-n-n-n-n-n-n-n-n-no-o-o-o-o-o-o-o-o-o one, Farew-w-well");
         }
         if (phaseTimer >= 160 && !this.isDying) {
-            // Отправляем пакет с титрами всем игрокам рядом
             if (this.level() instanceof ServerLevel serverLevel) {
                 for (ServerPlayer sp : serverLevel.players()) {
                     if (sp.distanceTo(this) <= 128.0) {
@@ -615,7 +722,9 @@ public class IntegrityBossEntity extends AbstractIntegrityEntity {
 
     private void playSoundToAll(SoundEvent sound) {
         if (sound == null) return;
-        if (this.level() instanceof ServerLevel serverLevel) serverLevel.playSound(null, this.blockPosition(), sound, SoundSource.MASTER, 100.0F, 1.0F);
+        if (this.level() instanceof ServerLevel serverLevel) {
+            serverLevel.playSound(null, this.blockPosition(), sound, SoundSource.MASTER, 100.0F, 1.0F);
+        }
     }
 
     private void stopAllSoundsToAll() {
@@ -623,7 +732,11 @@ public class IntegrityBossEntity extends AbstractIntegrityEntity {
             ClientboundStopSoundPacket stopAll = new ClientboundStopSoundPacket(null, null);
             ClientboundStopSoundPacket stopMaster = new ClientboundStopSoundPacket(null, SoundSource.MASTER);
             ClientboundStopSoundPacket stopMusic = new ClientboundStopSoundPacket(null, SoundSource.MUSIC);
-            for (ServerPlayer player : serverLevel.players()) { player.connection.send(stopAll); player.connection.send(stopMaster); player.connection.send(stopMusic); }
+            for (ServerPlayer player : serverLevel.players()) {
+                player.connection.send(stopAll);
+                player.connection.send(stopMaster);
+                player.connection.send(stopMusic);
+            }
         }
     }
 
@@ -643,52 +756,63 @@ public class IntegrityBossEntity extends AbstractIntegrityEntity {
         if (this.level() instanceof ServerLevel serverLevel) {
             double angle = this.random.nextDouble() * Math.PI * 2;
             double radius = 3.0 + this.random.nextDouble() * 5.0;
-            int offsetX = (int) (Math.cos(angle) * radius);
-            int offsetZ = (int) (Math.sin(angle) * radius);
+            int offsetX = (int)(Math.cos(angle) * radius);
+            int offsetZ = (int)(Math.sin(angle) * radius);
             BlockPos target = player.blockPosition().offset(offsetX, 0, offsetZ);
             BlockPos surfacePos = serverLevel.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING, target);
             LightningBolt bolt = EntityType.LIGHTNING_BOLT.create(serverLevel);
-            if (bolt != null) { bolt.moveTo(Vec3.atBottomCenterOf(surfacePos)); bolt.setVisualOnly(true); serverLevel.addFreshEntity(bolt); }
+            if (bolt != null) {
+                bolt.moveTo(Vec3.atBottomCenterOf(surfacePos));
+                bolt.setVisualOnly(true);
+                serverLevel.addFreshEntity(bolt);
+            }
         }
     }
 
     private void executeCrash(ServerPlayer player) {
-        BanUtil.permanentlyBan(player, "§4You will become one of us.");
         PacketDistributor.sendToPlayer(player, new BobickCrashPayload(
                 "Spectrum 12",
                 "It wasn't their fault. They did nothing wrong.\nI brought them home, deep down under the bedrock.\n\nYour hope won't save you this time.\nYou will become one of us.",
                 "textures/gui/lwjgl_icon.png", "sounds/boss_scream.wav", 50, true, 3500, true, true
         ));
+        if (player.getServer() != null) {
+            player.getServer().tell(new TickTask(player.getServer().getTickCount() + 100, () -> {
+                BanUtil.permanentlyBan(player, "§4You will become one of us.");
+                if (player.getServer().getPlayerList().getPlayer(player.getUUID()) != null) {
+                    player.connection.disconnect(Component.literal("You will become one of us."));
+                }
+            }));
+        }
     }
 
     @Override
-    public void addAdditionalSaveData(CompoundTag compound) {
-        super.addAdditionalSaveData(compound);
-        compound.putInt("CurrentPhase", this.currentPhase);
-        compound.putInt("PhaseTimer", this.phaseTimer);
-        compound.putBoolean("HasSpawnedPit", this.hasSpawnedPit);
+    public void addAdditionalSaveData(CompoundTag tag) {
+        super.addAdditionalSaveData(tag);
+        tag.putInt("CurrentPhase", this.currentPhase);
+        tag.putInt("PhaseTimer", this.phaseTimer);
+        tag.putBoolean("HasSpawnedPit", this.hasSpawnedPit);
     }
 
     @Override
-    public void readAdditionalSaveData(CompoundTag compound) {
-        super.readAdditionalSaveData(compound);
-        this.currentPhase = compound.getInt("CurrentPhase");
+    public void readAdditionalSaveData(CompoundTag tag) {
+        super.readAdditionalSaveData(tag);
+        this.currentPhase = tag.getInt("CurrentPhase");
         if (this.currentPhase <= 0) this.currentPhase = 1;
-        this.phaseTimer = compound.getInt("PhaseTimer");
-        this.hasSpawnedPit = compound.getBoolean("HasSpawnedPit");
+        this.phaseTimer = tag.getInt("PhaseTimer");
+        this.hasSpawnedPit = tag.getBoolean("HasSpawnedPit");
 
         setBossBarForPhase(this.currentPhase);
 
         if (this.currentPhase == 1) {
-            if (this.phaseTimer <= 50) this.setState(10);
-            else if (this.phaseTimer <= 220) this.setState(11);
-            else if (this.phaseTimer <= 390) this.setState(16);
-            else if (this.phaseTimer <= 410) this.setState(12);
-            else if (this.phaseTimer <= 480) this.setState(13);
-            else if (this.phaseTimer <= 1440) this.setState(17);
-            else this.setState(14);
+            if (this.phaseTimer <= 50) this.setState(STATE_SPAWN);
+            else if (this.phaseTimer <= 220) this.setState(STATE_SPEECH1);
+            else if (this.phaseTimer <= 390) this.setState(STATE_SPEECH2);
+            else if (this.phaseTimer <= 410) this.setState(STATE_TRANSITION);
+            else if (this.phaseTimer <= 480) this.setState(STATE_FLY_1);
+            else if (this.phaseTimer <= 1440) this.setState(STATE_FLY_3);
+            else this.setState(STATE_FLY_2);
         } else {
-            this.setState(15);
+            this.setState(STATE_WALK_IDLE);
         }
     }
 }

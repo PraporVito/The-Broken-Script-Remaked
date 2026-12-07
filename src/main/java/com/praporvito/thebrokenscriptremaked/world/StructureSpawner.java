@@ -45,7 +45,6 @@ public class StructureSpawner {
             return false;
         }
 
-        // Выравниваем землю под структуру ПЕРЕД её установкой
         flattenTerrain(level, spawnPos, width, length);
 
         StructurePlaceSettings settings = new StructurePlaceSettings()
@@ -54,7 +53,6 @@ public class StructureSpawner {
                 .setIgnoreEntities(true)
                 .setLiquidSettings(LiquidSettings.APPLY_WATERLOGGING);
 
-        // Ставим структуру
         boolean success = template.placeInWorld(level, spawnPos, spawnPos, settings, random, 3);
 
         if (success) {
@@ -75,45 +73,43 @@ public class StructureSpawner {
 
             int minY = Integer.MAX_VALUE;
             int maxY = Integer.MIN_VALUE;
-            boolean hasWater = false;
+            boolean invalidSpot = false;
 
-            // Сканируем каждый блок площади (плюс отступ 1 блок)
             for (int dx = -1; dx <= width + 1; dx++) {
                 for (int dz = -1; dz <= length + 1; dz++) {
                     int checkX = x + dx;
                     int checkZ = z + dz;
-                    int y = level.getHeight(Heightmap.Types.WORLD_SURFACE, checkX, checkZ);
 
+                    // Защита от зависания: не лезем в непрогруженные чанки
+                    if (!level.isLoaded(new BlockPos(checkX, playerPos.getY(), checkZ))) {
+                        invalidSpot = true;
+                        break;
+                    }
+
+                    int y = level.getHeight(Heightmap.Types.WORLD_SURFACE, checkX, checkZ);
                     minY = Math.min(minY, y);
                     maxY = Math.max(maxY, y);
 
-                    // Если под площадкой вода — отменяем спавн в этом месте
                     if (level.getBlockState(new BlockPos(checkX, y - 1, checkZ)).is(Blocks.WATER)) {
-                        hasWater = true;
+                        invalidSpot = true;
                         break;
                     }
                 }
-                if (hasWater) break;
+                if (invalidSpot) break;
             }
 
-            // Если склон слишком крутой (больше 3 блоков перепада) или вода — ищем дальше
-            if (maxY - minY > 3 || hasWater) continue;
+            if (invalidSpot || maxY - minY > 3) continue;
 
-            // Ставим структуру ровно на САМУЮ НИЗКУЮ точку, чтобы её не засыпало землей
             return new BlockPos(x, minY, z);
         }
         return null;
     }
 
     private static void flattenTerrain(ServerLevel level, BlockPos basePos, int width, int length) {
-        int groundY = basePos.getY(); // Уровень, на котором будет стоять структура
-
-        // Проходим по всей площади структуры
         for (int dx = 0; dx < width; dx++) {
             for (int dz = 0; dz < length; dz++) {
                 BlockPos currentPos = basePos.offset(dx, 0, dz);
 
-                // 1. Сносим всё, что ВЫШЕ уровня земли (деревья, траву, верхушки холмов)
                 for (int y = 1; y <= 15; y++) {
                     BlockPos abovePos = currentPos.above(y);
                     if (!level.getBlockState(abovePos).isAir()) {
@@ -121,7 +117,6 @@ public class StructureSpawner {
                     }
                 }
 
-                // 2. Засыпаем всё, что НИЖЕ уровня земли (ямы, овраги), чтобы не было пустоты
                 for (int y = -1; y >= -5; y--) {
                     BlockPos belowPos = currentPos.offset(0, y, 0);
                     if (!level.getBlockState(belowPos).isSolid()) {

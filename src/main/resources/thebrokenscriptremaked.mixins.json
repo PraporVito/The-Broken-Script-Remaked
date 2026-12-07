@@ -6,17 +6,15 @@
   "mixins": [
     "MaxHealthUnlocker",
     "StructureMixin",
-    "LivingEntityAccessor",
     "PlayerMixin",
     "LevelSettingsAccessor",
     "LevelTimeAccessMixin",
     "ServerLevelMoonFreezeMixin",
-    "BedrockHardnessMixin",
     "ServerPlayerMixin",
-    "DropExperienceBlockMixin",
-    "BlockBehaviourMixin",
     "SugarCaneBlockMixin",
-    "CommandSuggestionMixin"
+    "CommandSuggestionMixin",
+    "TbsrBlockMixin",
+    "TbsrLivingEntityMixin"
   ],
   "client": [
     "WindowMixin",
@@ -25,18 +23,18 @@
     "MusicManagerMixin",
     "CreateWorldScreenAccessor",
     "LevelLoadingScreenMixin",
-    "GuiMixin",
+    "TbsrGuiMixin",
     "PlayerRendererMixin",
     "PlayerModelMixin",
-    "PlayerSprintMixin",
     "AbstractClientPlayerMixin",
-    "GuiAttackIndicatorMixin",
     "WorldOpenFlowsMixin",
     "CameraMixin",
     "NarratorChatListenerMixin",
     "ReceivingLevelScreenMixin",
     "ClientLevelMoonFreezeMixin",
-    "ConfirmExperimentalFeaturesScreenAccessor"
+    "ConfirmExperimentalFeaturesScreenAccessor",
+    "GenericMessageScreenMixin",
+    "ProgressScreenMixin"
   ],
   "injectors": {
     "defaultRequire": 1

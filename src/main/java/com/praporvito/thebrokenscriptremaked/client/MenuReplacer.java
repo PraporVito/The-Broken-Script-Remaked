@@ -2,6 +2,7 @@ package com.praporvito.thebrokenscriptremaked.client;
 
 import com.praporvito.thebrokenscriptremaked.TheBrokenScriptRemaked;
 import com.praporvito.thebrokenscriptremaked.client.window.*;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.*;
@@ -21,37 +22,30 @@ public class MenuReplacer {
 
     @SubscribeEvent
     public static void onScreenOpening(ScreenEvent.Opening event) {
-        if (event.getNewScreen() instanceof TitleScreen) {
+        Screen newScreen = event.getNewScreen();
+        if (newScreen instanceof TitleScreen) {
             event.setNewScreen(new OldTitleScreen());
-        }
-        else if (event.getNewScreen() instanceof PauseScreen) {
+        } else if (newScreen instanceof PauseScreen) {
             event.setNewScreen(new OldPauseScreen());
-        }
-        else if (event.getNewScreen() instanceof OptionsScreen) {
-            event.setNewScreen(new OldOptionsScreen(null));
-        }
-        else if (event.getNewScreen() instanceof JoinMultiplayerScreen) {
+        } else if (newScreen instanceof OptionsScreen) {
+            event.setNewScreen(new OldOptionsScreen(Minecraft.getInstance().screen));
+        } else if (newScreen instanceof JoinMultiplayerScreen) {
             event.setNewScreen(new OldDirectConnectScreen());
-        }
-        else if (event.getNewScreen() instanceof SelectWorldScreen) {
+        } else if (newScreen instanceof SelectWorldScreen) {
             event.setNewScreen(new OldSelectWorldScreen());
-        }
-        else if (event.getNewScreen() instanceof CreateWorldScreen) {
+        } else if (newScreen instanceof CreateWorldScreen) {
             event.setCanceled(true);
         }
     }
 
     @SubscribeEvent
     public static void onScreenInit(ScreenEvent.Init.Post event) {
-        // АВТОМАТИЧЕСКИЙ КЛИК ПО КНОПКЕ "Я ЗНАЮ, ЧТО ДЕЛАЮ!"
         if (event.getScreen() instanceof ConfirmExperimentalFeaturesScreen) {
             for (GuiEventListener listener : event.getListenersList()) {
-                if (listener instanceof Button button) {
-                    // selectWorld.backupJoinSkipButton - это системный ключ кнопки "Я знаю, что делаю!"
-                    if (button.getMessage().equals(Component.translatable("selectWorld.backupJoinSkipButton"))) {
-                        button.onPress(); // Нажимаем кнопку
-                        break;
-                    }
+                if (listener instanceof Button button
+                        && button.getMessage().equals(Component.translatable("selectWorld.backupJoinSkipButton"))) {
+                    button.onPress();
+                    break;
                 }
             }
         }

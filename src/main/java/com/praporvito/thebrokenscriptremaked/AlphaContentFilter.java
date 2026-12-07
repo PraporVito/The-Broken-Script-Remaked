@@ -231,10 +231,15 @@ public class AlphaContentFilter {
             }
         }
     }
-    @SubscribeEvent
-    public static void onScreenOpen(net.neoforged.neoforge.client.event.ScreenEvent.Opening event) {
-        if (event.getNewScreen() instanceof net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen) {
-            event.setNewScreen(new com.praporvito.thebrokenscriptremaked.client.window.OldCreativeScreen());
+
+    // === ВОТ СЮДА ВСТАВЛЯТЬ (вместо старого onScreenOpen перед последней '}' файла) ===
+    @EventBusSubscriber(modid = TheBrokenScriptRemaked.MODID, value = net.neoforged.api.distmarker.Dist.CLIENT)
+    public static class ClientFilter {
+        @SubscribeEvent
+        public static void onScreenOpen(net.neoforged.neoforge.client.event.ScreenEvent.Opening event) {
+            if (event.getNewScreen() instanceof net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen) {
+                event.setNewScreen(new com.praporvito.thebrokenscriptremaked.client.window.OldCreativeScreen());
+            }
         }
     }
 }

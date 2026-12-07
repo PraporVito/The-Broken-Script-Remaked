@@ -584,6 +584,30 @@
     "replace": true,
     "sounds": [{"name": "_common.silence", "type": "event"}]
   },
+  "block.blue_ice.break": {
+    "replace": true,
+    "sounds": [{"name": "_common.glass.break", "type": "event"}],
+    "subtitle": "subtitles.block.generic.break"
+  },
+  "block.blue_ice.fall": {
+    "replace": true,
+    "sounds": [{"name": "_common.glass.step", "type": "event"}],
+    "subtitle": "subtitles.block.generic.fall"
+  },
+  "block.blue_ice.hit": {
+    "replace": true,
+    "sounds": [{"name": "_common.glass.step", "type": "event"}],
+    "subtitle": "subtitles.block.generic.hit"
+  },
+  "block.blue_ice.place": {
+    "replace": true,
+    "sounds": [{"name": "_common.glass.step", "type": "event"}],
+    "subtitle": "subtitles.block.generic.place"
+  },
+  "block.blue_ice.step": {
+    "replace": true,
+    "sounds": [{"name": "_common.glass.step", "type": "event"}]
+  },
   "block.bone_block.break": {
     "replace": true,
     "sounds": [{"name": "_common.stone.break", "type": "event"}],
@@ -608,6 +632,30 @@
     "replace": true,
     "sounds": [{"name": "_common.stone.step", "type": "event"}],
     "subtitle": "subtitles.block.generic.footsteps"
+  },
+  "block.brittle_ice.break": {
+    "replace": true,
+    "sounds": [{"name": "_common.glass.break", "type": "event"}],
+    "subtitle": "subtitles.block.generic.break"
+  },
+  "block.brittle_ice.fall": {
+    "replace": true,
+    "sounds": [{"name": "_common.glass.step", "type": "event"}],
+    "subtitle": "subtitles.block.generic.fall"
+  },
+  "block.brittle_ice.hit": {
+    "replace": true,
+    "sounds": [{"name": "_common.glass.step", "type": "event"}],
+    "subtitle": "subtitles.block.generic.hit"
+  },
+  "block.brittle_ice.place": {
+    "replace": true,
+    "sounds": [{"name": "_common.glass.step", "type": "event"}],
+    "subtitle": "subtitles.block.generic.place"
+  },
+  "block.brittle_ice.step": {
+    "replace": true,
+    "sounds": [{"name": "_common.glass.step", "type": "event"}]
   },
   "block.cactus_flower.break": {
     "replace": true,
@@ -1675,6 +1723,82 @@
     "sounds": [{"name": "_common.slime.step", "type": "event"}],
     "subtitle": "subtitles.block.generic.footsteps"
   },
+  "block.ice.break": {
+    "replace": true,
+    "sounds": [{"name": "_common.glass.break", "type": "event"}],
+    "subtitle": "subtitles.block.generic.break"
+  },
+  "block.ice.fall": {
+    "replace": true,
+    "sounds": [{"name": "_common.glass.step", "type": "event"}],
+    "subtitle": "subtitles.block.generic.fall"
+  },
+  "block.ice.hit": {
+    "replace": true,
+    "sounds": [{"name": "_common.glass.step", "type": "event"}],
+    "subtitle": "subtitles.block.generic.hit"
+  },
+  "block.ice.place": {
+    "replace": true,
+    "sounds": [{"name": "_common.glass.step", "type": "event"}],
+    "subtitle": "subtitles.block.generic.place"
+  },
+  "block.ice.step": {
+    "replace": true,
+    "sounds": [{"name": "_common.glass.step", "type": "event"}]
+  },
+  "block.ice_crystal.ambient": {
+    "replace": true,
+    "sounds": [{"name": "_common.silent", "type": "event"}]
+  },
+  "block.ice_crystal.break": {
+    "replace": true,
+    "sounds": [{"name": "_common.glass.break", "type": "event"}],
+    "subtitle": "subtitles.block.generic.break"
+  },
+  "block.ice_crystal.fall": {
+    "replace": true,
+    "sounds": [{"name": "_common.glass.step", "type": "event"}],
+    "subtitle": "subtitles.block.generic.fall"
+  },
+  "block.ice_crystal.hit": {
+    "replace": true,
+    "sounds": [{"name": "_common.glass.step", "type": "event"}],
+    "subtitle": "subtitles.block.generic.hit"
+  },
+  "block.ice_crystal.place": {
+    "replace": true,
+    "sounds": [{"name": "_common.glass.step", "type": "event"}],
+    "subtitle": "subtitles.block.generic.place"
+  },
+  "block.ice_crystal.step": {
+    "replace": true,
+    "sounds": [{"name": "_common.glass.step", "type": "event"}]
+  },
+  "block.icicle.break": {
+    "replace": true,
+    "sounds": [{"name": "_common.glass.break", "type": "event"}],
+    "subtitle": "subtitles.block.generic.break"
+  },
+  "block.icicle.fall": {
+    "replace": true,
+    "sounds": [{"name": "_common.glass.step", "type": "event"}],
+    "subtitle": "subtitles.block.generic.fall"
+  },
+  "block.icicle.hit": {
+    "replace": true,
+    "sounds": [{"name": "_common.glass.step", "type": "event"}],
+    "subtitle": "subtitles.block.generic.hit"
+  },
+  "block.icicle.place": {
+    "replace": true,
+    "sounds": [{"name": "_common.glass.step", "type": "event"}],
+    "subtitle": "subtitles.block.generic.place"
+  },
+  "block.icicle.step": {
+    "replace": true,
+    "sounds": [{"name": "_common.glass.step", "type": "event"}]
+  },
   "block.iron.break": {
     "replace": true,
     "sounds": [{"name": "_common.metal.break", "type": "event"}],
@@ -2342,6 +2466,30 @@
     "replace": true,
     "sounds": [{"name": "_common.grass.step", "type": "event"}],
     "subtitle": "subtitles.block.generic.footsteps"
+  },
+  "block.packed_ice.break": {
+    "replace": true,
+    "sounds": [{"name": "_common.glass.break", "type": "event"}],
+    "subtitle": "subtitles.block.generic.break"
+  },
+  "block.packed_ice.fall": {
+    "replace": true,
+    "sounds": [{"name": "_common.glass.step", "type": "event"}],
+    "subtitle": "subtitles.block.generic.fall"
+  },
+  "block.packed_ice.hit": {
+    "replace": true,
+    "sounds": [{"name": "_common.glass.step", "type": "event"}],
+    "subtitle": "subtitles.block.generic.hit"
+  },
+  "block.packed_ice.place": {
+    "replace": true,
+    "sounds": [{"name": "_common.glass.step", "type": "event"}],
+    "subtitle": "subtitles.block.generic.place"
+  },
+  "block.packed_ice.step": {
+    "replace": true,
+    "sounds": [{"name": "_common.glass.step", "type": "event"}]
   },
   "block.packed_mud.break": {
     "replace": true,
@@ -3891,6 +4039,16 @@
   "entity.hostile.swim": {
     "replace": true,
     "sounds": [{"name": "_common.silent", "type": "event"}]
+  },
+  "entity.ice_ball.break": {
+    "replace": true,
+    "sounds": [{"name": "_common.glass.break", "pitch": 2.0, "type": "event"}],
+    "subtitle": "subtitles.entity.ice_ball.break"
+  },
+  "entity.ice_ball.throw": {
+    "replace": true,
+    "sounds": ["random/bow"],
+    "subtitle": "subtitles.entity.ice_ball.throw"
   },
   "entity.minecart.inside": {
     "replace": true,

@@ -25,8 +25,6 @@ public class EntityLookHandler {
 
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null || mc.screen != null) return;
-
-        // Отправляем пакет раз в 2 тика (чтобы не спамить сеть)
         if (mc.player.tickCount % 2 != 0) return;
 
         Frustum frustum = event.getFrustum();
@@ -36,21 +34,12 @@ public class EntityLookHandler {
 
         for (Entity e : mc.level.getEntitiesOfClass(Entity.class, mc.player.getBoundingBox().inflate(100.0D), ent -> ent instanceof ITbsLookable)) {
             AABB box = e.getBoundingBox();
+            if (!frustum.isVisible(box)) continue;
 
-            // 1. Проверка FOV (находится ли в пирамиде видимости)
-            if (frustum.isVisible(box)) {
-
-                // 2. Проверка перекрытия блоками (прячем ли мы его за стеной)
-                Vec3 center = box.getCenter();
-                ClipContext ctx = new ClipContext(eye, center, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player);
-
-                if (mc.level.clip(ctx).getType() == HitResult.Type.MISS) {
-                    // 3. Проверка прямого взгляда (пересекает ли перекрестие хитбокс)
-                    boolean isDirect = box.inflate(1.0D).clip(eye, end).isPresent();
-
-                    // Отправляем пакет с обоими флагами
-                    PacketDistributor.sendToServer(new ClientLookAtPayload(e.getId(), isDirect));
-                }
+            ClipContext ctx = new ClipContext(eye, box.getCenter(), ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, mc.player);
+            if (mc.level.clip(ctx).getType() == HitResult.Type.MISS) {
+                boolean isDirect = box.inflate(1.0D).clip(eye, end).isPresent();
+                PacketDistributor.sendToServer(new ClientLookAtPayload(e.getId(), isDirect));
             }
         }
     }

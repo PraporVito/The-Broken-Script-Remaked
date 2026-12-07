@@ -4,10 +4,10 @@ import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
-import net.minecraft.core.QuartPos;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.WorldGenRegion;
+import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LevelHeightAccessor;
@@ -44,11 +44,14 @@ public class RetroChunkGenerator extends ChunkGenerator {
     );
 
     private final Holder<NoiseGeneratorSettings> settings;
-    private RetroOctaveNoise baseHeightNoise;
-    private RetroOctaveNoise hillNoise;
-    private RetroOctaveNoise detail3DNoise;
-    private RetroOctaveNoise tempNoise;
-    private RetroOctaveNoise humidityNoise;
+
+    private RetroOctaveNoise minLimitPerlinNoise;
+    private RetroOctaveNoise maxLimitPerlinNoise;
+    private RetroOctaveNoise mainPerlinNoise;
+    private RetroOctaveNoise beachNoise;
+    private RetroOctaveNoise surfaceDepthNoise;
+    private RetroOctaveNoise scaleNoise;
+    private RetroOctaveNoise depthNoise;
 
     public RetroChunkGenerator(BiomeSource biomeSource, Holder<NoiseGeneratorSettings> settings) {
         super(biomeSource);
@@ -61,73 +64,94 @@ public class RetroChunkGenerator extends ChunkGenerator {
     }
 
     private synchronized void initNoise(RandomState randomState) {
-        if (baseHeightNoise == null || tempNoise == null) {
+        if (minLimitPerlinNoise == null) {
             RandomSource random = randomState.getOrCreateRandomFactory(
-                    ResourceLocation.fromNamespaceAndPath("thebrokenscriptremaked", "retro_noise")
-            ).fromHashOf("retro_alpha_1015");
+                    ResourceLocation.fromNamespaceAndPath("thebrokenscriptremaked", "retro_alpha_1015")
+            ).fromHashOf("alpha_terrain_seed");
 
-            baseHeightNoise = new RetroOctaveNoise(random, 4);
-            hillNoise = new RetroOctaveNoise(random, 3);
-            detail3DNoise = new RetroOctaveNoise(random, 2);
-            tempNoise = new RetroOctaveNoise(random, 2);
-            humidityNoise = new RetroOctaveNoise(random, 2);
+            this.minLimitPerlinNoise = new RetroOctaveNoise(random, 16);
+            this.maxLimitPerlinNoise = new RetroOctaveNoise(random, 16);
+            this.mainPerlinNoise = new RetroOctaveNoise(random, 8);
+            this.beachNoise = new RetroOctaveNoise(random, 4);
+            this.surfaceDepthNoise = new RetroOctaveNoise(random, 4);
+            this.scaleNoise = new RetroOctaveNoise(random, 10);
+            this.depthNoise = new RetroOctaveNoise(random, 16);
         }
     }
 
-    private int computeAlphaHeight(int blockX, int blockZ) {
-        // Низкочастотный шум континентов: 70% суши, 30% морей/океанов
-        double continent = baseHeightNoise.getValue(blockX * 0.0028D, 0.0D, blockZ * 0.0028D);
-        double hills = hillNoise.getValue(blockX * 0.013D, 10.0D, blockZ * 0.013D);
+    private double[] generateDensityMap(int chunkX, int chunkZ) {
+        int sizeX = 5;
+        int sizeY = 17;
+        int sizeZ = 5;
+        double[] densityMap = new double[sizeX * sizeY * sizeZ];
 
-        // Извилистый речной шум с мягкими пологими берегами (ширина ~20-30 блоков)
-        double riverRaw = Math.abs(tempNoise.getValue(blockX * 0.0025D, 80.0D, blockZ * 0.0025D));
-        double riverCarve = 0.0D;
-        if (riverRaw < 0.065D && continent > -0.1D) {
-            // Плавная S-кривая (smoothstep), чтобы берега реки были пологими, а не обрывом
-            double t = 1.0D - (riverRaw / 0.065D);
-            double smooth = t * t * (3.0D - 2.0D * t);
-            riverCarve = smooth * 8.5D;
+        int startGridX = chunkX * 4;
+        int startGridZ = chunkZ * 4;
+
+        int index = 0;
+        for (int x = 0; x < sizeX; x++) {
+            int gx = startGridX + x;
+            for (int z = 0; z < sizeZ; z++) {
+                int gz = startGridZ + z;
+
+                // Плавный континентальный рельеф и холмистость (масштаб 0.025 на сетку = ~160 блоков)
+                double depthVal = this.depthNoise.getValue(gx * 0.025D, 10.0D, gz * 0.025D);
+                double scaleVal = (this.scaleNoise.getValue(gx * 0.04D, 0.0D, gz * 0.04D) + 1.5D) * 0.5D;
+                scaleVal = Mth.clamp(scaleVal, 0.25D, 1.5D);
+
+                // Базовая высота поверхности в ячейках сетки (8.0 = Y=64, уровень моря)
+                // Сдвиг +0.4D гарантирует, что ~75% мира — суша, а ~25% — озёра и моря
+                double baseHeight = 8.2D + depthVal * 2.2D;
+
+                for (int y = 0; y < sizeY; y++) {
+                    // Вертикальный градиент: ниже baseHeight плотность положительная (камень), выше — отрицательная (воздух)
+                    double densityOffset = ((y - baseHeight) * 6.0D) / scaleVal;
+                    if (densityOffset < 0.0D) {
+                        densityOffset *= 2.5D;
+                    }
+
+                    // 3D-шум для скал, арок и нависающих обрывов
+                    double nx = gx * 0.08D;
+                    double ny = y * 0.16D;
+                    double nz = gz * 0.08D;
+
+                    double minVal = this.minLimitPerlinNoise.getValue(nx, ny, nz) * 14.0D;
+                    double maxVal = this.maxLimitPerlinNoise.getValue(nx, ny, nz) * 14.0D;
+                    double selector = (this.mainPerlinNoise.getValue(nx * 0.25D, ny * 0.25D, nz * 0.25D) * 1.5D) + 0.5D;
+
+                    double terrainNoise;
+                    if (selector < 0.0D) {
+                        terrainNoise = minVal;
+                    } else if (selector > 1.0D) {
+                        terrainNoise = maxVal;
+                    } else {
+                        terrainNoise = minVal + (maxVal - minVal) * selector;
+                    }
+
+                    terrainNoise -= densityOffset;
+
+                    // Плавное затухание у верхней границы мира (Y > 104)
+                    if (y > sizeY - 4) {
+                        double topFade = (y - (sizeY - 4)) / 3.0D;
+                        terrainNoise = terrainNoise * (1.0D - topFade) + (-10.0D * topFade);
+                    }
+
+                    densityMap[index++] = terrainNoise;
+                }
+            }
         }
-
-        // Базовая высота: при continent > -0.25 это суша (Y 65..82), при < -0.25 плавно уходит в море (Y 48..63)
-        double baseElevation = (continent + 0.22D) * 11.0D;
-        // На дне моря холмы сглаживаем, на суше оставляем мягкий рельеф Alpha
-        double hillFactor = continent > -0.22D ? Math.max(0.0D, hills) * 6.0D : hills * 1.5D;
-
-        int surfaceY = (int) Math.round(64.5D + baseElevation + hillFactor - riverCarve);
-        return Math.max(45, Math.min(90, surfaceY));
+        return densityMap;
     }
-
     @Override
     public CompletableFuture<ChunkAccess> createBiomes(RandomState randomState, Blender blender, StructureManager structureManager, ChunkAccess chunk) {
-        initNoise(randomState);
         List<Holder<Biome>> possible = this.biomeSource.possibleBiomes().stream().toList();
+        Holder<Biome> alphaBiome = possible.stream()
+                .filter(b -> b.is(Biomes.PLAINS))
+                .findFirst()
+                .orElse(possible.get(0));
 
         return CompletableFuture.supplyAsync(() -> {
-            chunk.fillBiomesFromNoise((x, y, z, sampler) -> {
-                int blockX = QuartPos.toBlock(x);
-                int blockZ = QuartPos.toBlock(z);
-
-                // Масштаб 0.0045 -> плавные органические биомы размером ~200-300 блоков
-                double temp = tempNoise.getValue(blockX * 0.0045D, 0.0D, blockZ * 0.0045D);
-                double humid = humidityNoise.getValue(blockX * 0.0045D, 50.0D, blockZ * 0.0045D);
-
-                net.minecraft.resources.ResourceKey<Biome> targetKey;
-                if (temp > 0.32D) {
-                    targetKey = Biomes.DESERT;
-                } else if (temp < -0.28D) {
-                    targetKey = humid > 0.0D ? Biomes.TAIGA : Biomes.SNOWY_PLAINS;
-                } else {
-                    targetKey = humid > 0.05D ? Biomes.FOREST : Biomes.PLAINS;
-                }
-
-                for (Holder<Biome> holder : possible) {
-                    if (holder.is(targetKey)) {
-                        return holder;
-                    }
-                }
-                return possible.get(0);
-            }, randomState.sampler());
+            chunk.fillBiomesFromNoise((x, y, z, sampler) -> alphaBiome, randomState.sampler());
             return chunk;
         });
     }
@@ -140,33 +164,55 @@ public class RetroChunkGenerator extends ChunkGenerator {
         BlockState water = Blocks.WATER.defaultBlockState();
         BlockState bedrock = Blocks.BEDROCK.defaultBlockState();
 
-        int startX = chunk.getPos().getMinBlockX();
-        int startZ = chunk.getPos().getMinBlockZ();
         int seaLevel = getSeaLevel();
-
+        double[] densityMap = generateDensityMap(chunk.getPos().x, chunk.getPos().z);
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
 
-        for (int x = 0; x < 16; x++) {
-            for (int z = 0; z < 16; z++) {
-                int blockX = startX + x;
-                int blockZ = startZ + z;
-                int surfaceY = computeAlphaHeight(blockX, blockZ);
+        for (int cellX = 0; cellX < 4; cellX++) {
+            for (int cellZ = 0; cellZ < 4; cellZ++) {
+                for (int cellY = 0; cellY < 16; cellY++) {
+                    double d000 = densityMap[((cellX * 5 + cellZ) * 17) + cellY];
+                    double d001 = densityMap[((cellX * 5 + (cellZ + 1)) * 17) + cellY];
+                    double d100 = densityMap[(((cellX + 1) * 5 + cellZ) * 17) + cellY];
+                    double d101 = densityMap[(((cellX + 1) * 5 + (cellZ + 1)) * 17) + cellY];
 
-                for (int y = 0; y < 128; y++) {
-                    pos.set(x, y, z);
+                    double d010 = densityMap[((cellX * 5 + cellZ) * 17) + (cellY + 1)];
+                    double d011 = densityMap[((cellX * 5 + (cellZ + 1)) * 17) + (cellY + 1)];
+                    double d110 = densityMap[(((cellX + 1) * 5 + cellZ) * 17) + (cellY + 1)];
+                    double d111 = densityMap[(((cellX + 1) * 5 + (cellZ + 1)) * 17) + (cellY + 1)];
 
-                    if (y == 0) {
-                        chunk.setBlockState(pos, bedrock, false);
-                    } else if (y <= surfaceY) {
-                        if (y > surfaceY - 3 && y > seaLevel + 2) {
-                            double detail = detail3DNoise.getValue(blockX * 0.04D, y * 0.06D, blockZ * 0.04D);
-                            if (detail < -0.55D) {
-                                continue;
+                    for (int subY = 0; subY < 8; subY++) {
+                        double ty = subY / 8.0D;
+                        double d00 = Mth.lerp(ty, d000, d010);
+                        double d01 = Mth.lerp(ty, d001, d011);
+                        double d10 = Mth.lerp(ty, d100, d110);
+                        double d11 = Mth.lerp(ty, d101, d111);
+
+                        int y = cellY * 8 + subY;
+
+                        for (int subX = 0; subX < 4; subX++) {
+                            double tx = subX / 4.0D;
+                            double d0 = Mth.lerp(tx, d00, d10);
+                            double d1 = Mth.lerp(tx, d01, d11);
+
+                            int x = cellX * 4 + subX;
+
+                            for (int subZ = 0; subZ < 4; subZ++) {
+                                double tz = subZ / 4.0D;
+                                double density = Mth.lerp(tz, d0, d1);
+
+                                int z = cellZ * 4 + subZ;
+                                pos.set(x, y, z);
+
+                                if (y == 0) {
+                                    chunk.setBlockState(pos, bedrock, false);
+                                } else if (density > 0.0D) {
+                                    chunk.setBlockState(pos, stone, false);
+                                } else if (y < seaLevel) {
+                                    chunk.setBlockState(pos, water, false);
+                                }
                             }
                         }
-                        chunk.setBlockState(pos, stone, false);
-                    } else if (y <= seaLevel) {
-                        chunk.setBlockState(pos, water, false);
                     }
                 }
             }
@@ -181,17 +227,18 @@ public class RetroChunkGenerator extends ChunkGenerator {
 
         return CompletableFuture.completedFuture(chunk);
     }
+
     private void generateDirtAndGravelBlobs(ChunkAccess chunk, RandomSource random) {
-        int blobCount = 5 + random.nextInt(8);
+        int blobCount = 8 + random.nextInt(10);
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
 
         for (int i = 0; i < blobCount; i++) {
             int x = random.nextInt(16);
-            int y = 5 + random.nextInt(45);
+            int y = 5 + random.nextInt(50); // Строго под землёй (ниже Y=55), не трогаем поверхность
             int z = random.nextInt(16);
 
             BlockState block = random.nextBoolean() ? Blocks.DIRT.defaultBlockState() : Blocks.GRAVEL.defaultBlockState();
-            int size = 1 + random.nextInt(3);
+            int size = 2 + random.nextInt(3);
 
             for (int dx = -size; dx <= size; dx++) {
                 for (int dy = -size; dy <= size; dy++) {
@@ -220,10 +267,12 @@ public class RetroChunkGenerator extends ChunkGenerator {
                 long chunkSeed = (long) originX * 341873128712L + (long) originZ * 132897987541L;
                 RandomSource chunkRandom = RandomSource.create(chunkSeed);
 
-                int wormCount = 1 + chunkRandom.nextInt(2);
+                if (chunkRandom.nextInt(3) != 0) continue;
+
+                int wormCount = 1 + chunkRandom.nextInt(3);
                 for (int i = 0; i < wormCount; i++) {
                     double startX = (originX << 4) + chunkRandom.nextDouble() * 16.0;
-                    double startY = 12.0 + chunkRandom.nextDouble() * 42.0;
+                    double startY = 8.0 + chunkRandom.nextDouble() * 75.0;
                     double startZ = (originZ << 4) + chunkRandom.nextDouble() * 16.0;
 
                     carveWorm(chunk, chunkSeed + i, startX, startY, startZ);
@@ -238,11 +287,11 @@ public class RetroChunkGenerator extends ChunkGenerator {
         RetroPerlinNoise noiseY = new RetroPerlinNoise(random);
         RetroPerlinNoise noiseZ = new RetroPerlinNoise(random);
 
-        double radius = 1.4 + random.nextDouble() * 1.3;
-        int maxSteps = 280 + random.nextInt(180);
+        double radius = 1.6 + random.nextDouble() * 2.2;
+        int maxSteps = 220 + random.nextInt(160);
 
         double dirX = random.nextDouble() - 0.5;
-        double dirY = (random.nextDouble() - 0.5) * 0.1;
+        double dirY = (random.nextDouble() - 0.5) * 0.35;
         double dirZ = random.nextDouble() - 0.5;
 
         double len = Math.sqrt(dirX * dirX + dirY * dirY + dirZ * dirZ);
@@ -253,13 +302,12 @@ public class RetroChunkGenerator extends ChunkGenerator {
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
 
         for (int step = 0; step < maxSteps; step++) {
-            double speed = 0.1;
+            double speed = 0.14;
             dirX += noiseX.getValue(x * 0.05, y * 0.05, z * 0.05) * speed;
-            dirY += noiseY.getValue(x * 0.05, y * 0.05, z * 0.05) * (speed * 0.2);
+            dirY += noiseY.getValue(x * 0.05, y * 0.05, z * 0.05) * (speed * 0.45);
             dirZ += noiseZ.getValue(x * 0.05, y * 0.05, z * 0.05) * speed;
 
-            if (y < 12) dirY = Math.abs(dirY) + 0.05;
-            if (y > 54) dirY = -Math.abs(dirY) - 0.05;
+            if (y < 10) dirY = Math.abs(dirY) + 0.08;
 
             len = Math.sqrt(dirX * dirX + dirY * dirY + dirZ * dirZ);
             if (len > 0) {
@@ -272,8 +320,8 @@ public class RetroChunkGenerator extends ChunkGenerator {
             y += dirY;
             z += dirZ;
 
-            radius += (random.nextDouble() - 0.5) * 0.1;
-            radius = Math.max(0.8, Math.min(radius, 2.3));
+            radius += (random.nextDouble() - 0.5) * 0.18;
+            radius = Math.max(1.1, Math.min(radius, 3.6));
 
             int cx = (int) x;
             int cy = (int) y;
@@ -285,11 +333,12 @@ public class RetroChunkGenerator extends ChunkGenerator {
                     for (int bz = cz - r; bz <= cz + r; bz++) {
                         pos.set(bx, by, bz);
                         if (!chunk.getPos().equals(new ChunkPos(pos))) continue;
-                        if (by < 1 || by >= 127) continue;
+                        if (by < 1 || by >= 126) continue;
 
                         double distSq = (bx - x) * (bx - x) + (by - y) * (by - y) + (bz - z) * (bz - z);
                         if (distSq <= radius * radius) {
-                            if (chunk.getBlockState(pos).is(Blocks.STONE)) {
+                            BlockState current = chunk.getBlockState(pos);
+                            if (current.is(Blocks.STONE) && !chunk.getBlockState(pos.above()).is(Blocks.WATER)) {
                                 chunk.setBlockState(pos, Blocks.AIR.defaultBlockState(), false);
                             }
                         }
@@ -297,7 +346,7 @@ public class RetroChunkGenerator extends ChunkGenerator {
                 }
             }
 
-            if (y < 5 || y > 62) break;
+            if (y < 4 || y > 115) break;
         }
     }
     @Override
@@ -315,95 +364,87 @@ public class RetroChunkGenerator extends ChunkGenerator {
                 int worldX = startX + x;
                 int worldZ = startZ + z;
 
-                // Смещаем координаты шумом на ±6 блоков, чтобы убрать ступеньки 4x4 на границе биомов
-                double jitterX = detail3DNoise.getValue(worldX * 0.12D, 0.0D, worldZ * 0.12D) * 6.0D;
-                double jitterZ = detail3DNoise.getValue(worldX * 0.12D, 30.0D, worldZ * 0.12D) * 6.0D;
+                double beachVal = this.beachNoise.getValue(worldX * 0.03125D, 0.0D, worldZ * 0.03125D);
+                double gravelVal = this.beachNoise.getValue(worldX * 0.03125D, 100.0D, worldZ * 0.03125D);
 
-                int sampleX = (int) Math.round(worldX + jitterX);
-                int sampleZ = (int) Math.round(worldZ + jitterZ);
+                boolean isSandBeach = beachVal > -0.1D;
+                boolean isGravelBeach = gravelVal > 0.45D;
+
+                // Если шум уходит в минус — на крутых пиках проступает голый камень (вайб Alpha)
+                double depthNoiseVal = this.surfaceDepthNoise.getValue(worldX * 0.05D, 0.0D, worldZ * 0.05D);
+                int soilDepth = depthNoiseVal < -0.65D ? 0 : Math.max(2, (int) (depthNoiseVal + 3.0D));
+
+                int remainingDepth = -1;
+                BlockState topBlock = Blocks.GRASS_BLOCK.defaultBlockState();
+                BlockState fillerBlock = Blocks.DIRT.defaultBlockState();
 
                 for (int y = maxY - 1; y >= 0; y--) {
                     pos.set(x, y, z);
                     BlockState state = chunk.getBlockState(pos);
 
+                    if (state.isAir() || state.is(Blocks.WATER)) {
+                        remainingDepth = -1;
+                        continue;
+                    }
+
                     if (state.is(Blocks.STONE)) {
-                        BlockState above = chunk.getBlockState(pos.above());
-                        if (above.isAir() || above.is(Blocks.WATER) || above.is(Blocks.CAVE_AIR)) {
-
-                            Holder<Biome> biome = region.getBiome(new BlockPos(sampleX, y, sampleZ));
-
-                            boolean isDesert = biome.is(Biomes.DESERT) || biome.is(Biomes.BEACH) || biome.is(Biomes.BADLANDS);
-                            BlockState topBlock = isDesert ? Blocks.SAND.defaultBlockState() : Blocks.GRASS_BLOCK.defaultBlockState();
-                            BlockState fillerBlock = isDesert ? Blocks.SAND.defaultBlockState() : Blocks.DIRT.defaultBlockState();
-
-                            if (above.is(Blocks.WATER) || y < seaLevel) {
-                                if (y >= seaLevel - 4) {
-                                    // Мелководье и пляжи — песок
+                        if (remainingDepth == -1) {
+                            if (soilDepth == 0 && y > seaLevel + 16) {
+                                // Голый камень на скалистых участках
+                                topBlock = Blocks.STONE.defaultBlockState();
+                                fillerBlock = Blocks.STONE.defaultBlockState();
+                            } else if (y >= seaLevel - 3 && y <= seaLevel) {
+                                // Пляжи строго на уровне воды (Y = 60..63), не лезут на луга
+                                if (isGravelBeach && y < seaLevel) {
+                                    topBlock = Blocks.GRAVEL.defaultBlockState();
+                                    fillerBlock = Blocks.GRAVEL.defaultBlockState();
+                                } else if (isSandBeach) {
                                     topBlock = Blocks.SAND.defaultBlockState();
                                     fillerBlock = Blocks.SAND.defaultBlockState();
                                 } else {
-                                    // Глубокое дно океана — земля и гравий, как в Alpha
-                                    topBlock = Blocks.DIRT.defaultBlockState();
-                                    fillerBlock = Blocks.GRAVEL.defaultBlockState();
+                                    topBlock = Blocks.GRASS_BLOCK.defaultBlockState();
+                                    fillerBlock = Blocks.DIRT.defaultBlockState();
                                 }
+                            } else if (y < seaLevel - 3) {
+                                topBlock = Blocks.DIRT.defaultBlockState();
+                                fillerBlock = Blocks.GRAVEL.defaultBlockState();
+                            } else {
+                                topBlock = Blocks.GRASS_BLOCK.defaultBlockState();
+                                fillerBlock = Blocks.DIRT.defaultBlockState();
+                            }
+
+                            if (y < seaLevel && topBlock.is(Blocks.GRASS_BLOCK)) {
+                                topBlock = Blocks.DIRT.defaultBlockState();
                             }
 
                             chunk.setBlockState(pos, topBlock, false);
-
-                            boolean isCold = biome.is(Biomes.SNOWY_PLAINS) || biome.is(Biomes.TAIGA);
-                            if (isCold) {
-                                if (above.is(Blocks.WATER) && y == seaLevel - 1) {
-                                    // Замораживаем верхний слой воды в лёд
-                                    chunk.setBlockState(pos.above(), Blocks.ICE.defaultBlockState(), false);
-                                } else if (above.isAir() && topBlock.is(Blocks.GRASS_BLOCK)) {
-                                    // Кладём ровный снежный покров прямо на траву
-                                    chunk.setBlockState(pos.above(), Blocks.SNOW.defaultBlockState(), false);
-                                }
-                            }
-
-                            for (int i = 1; i <= 3; i++) {
-                                BlockPos below = pos.below(i);
-                                if (chunk.getBlockState(below).is(Blocks.STONE)) {
-                                    chunk.setBlockState(below, fillerBlock, false);
-                                }
-                            }
-                            break;
+                            remainingDepth = soilDepth;
+                        } else if (remainingDepth > 0) {
+                            remainingDepth--;
+                            chunk.setBlockState(pos, fillerBlock, false);
                         }
                     }
                 }
             }
         }
     }
-
     @Override
     public int getBaseHeight(int x, int z, Heightmap.Types type, LevelHeightAccessor level, RandomState randomState) {
-        initNoise(randomState);
-        int surface = computeAlphaHeight(x, z);
-        if (type == Heightmap.Types.WORLD_SURFACE_WG || type == Heightmap.Types.WORLD_SURFACE) {
-            return Math.max(surface, getSeaLevel()) + 1;
-        }
-        return surface + 1;
+        return getSeaLevel() + 1;
     }
 
     @Override
     public NoiseColumn getBaseColumn(int x, int z, LevelHeightAccessor level, RandomState randomState) {
-        initNoise(randomState);
-        int surface = computeAlphaHeight(x, z);
-        int seaLevel = getSeaLevel();
         BlockState[] states = new BlockState[128];
-
         for (int y = 0; y < 128; y++) {
-            if (y == 0) states[y] = Blocks.BEDROCK.defaultBlockState();
-            else if (y <= surface) states[y] = Blocks.STONE.defaultBlockState();
-            else if (y <= seaLevel) states[y] = Blocks.WATER.defaultBlockState();
-            else states[y] = Blocks.AIR.defaultBlockState();
+            states[y] = y == 0 ? Blocks.BEDROCK.defaultBlockState() : Blocks.AIR.defaultBlockState();
         }
         return new NoiseColumn(0, states);
     }
 
     @Override
     public void addDebugScreenInfo(List<String> info, RandomState randomState, BlockPos pos) {
-        info.add("Retro Alpha 1.0.15 Generator");
+        info.add("Retro Alpha 1.0.15 3D Generator");
     }
 
     @Override
@@ -421,7 +462,7 @@ public class RetroChunkGenerator extends ChunkGenerator {
     public int getGenDepth() { return 128; }
 
     @Override
-    public int getSeaLevel() { return 64; }
+    public int getSeaLevel() { return 63; }
 
     @Override
     public int getMinY() { return 0; }

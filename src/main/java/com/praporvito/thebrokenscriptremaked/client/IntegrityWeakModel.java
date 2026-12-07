@@ -6,18 +6,19 @@ import net.minecraft.resources.ResourceLocation;
 import software.bernie.geckolib.model.GeoModel;
 
 public class IntegrityWeakModel extends GeoModel<IntegrityWeakEntity> {
-    @Override
-    public ResourceLocation getModelResource(IntegrityWeakEntity a) {
-        return ResourceLocation.fromNamespaceAndPath(TheBrokenScriptRemaked.MODID, "geo/integrityweak.geo.json");
-    }
+    private static final ResourceLocation MODEL =
+            ResourceLocation.fromNamespaceAndPath(TheBrokenScriptRemaked.MODID, "geo/integrityweak.geo.json");
+    private static final ResourceLocation TEXTURE =
+            ResourceLocation.fromNamespaceAndPath(TheBrokenScriptRemaked.MODID, "textures/entity/integrityweak.png");
+    private static final ResourceLocation ANIMATION =
+            ResourceLocation.fromNamespaceAndPath(TheBrokenScriptRemaked.MODID, "animations/integrityweak.animation.json");
 
     @Override
-    public ResourceLocation getTextureResource(IntegrityWeakEntity a) {
-        return ResourceLocation.fromNamespaceAndPath(TheBrokenScriptRemaked.MODID, "textures/entity/integrityweak.png");
-    }
+    public ResourceLocation getModelResource(IntegrityWeakEntity animatable) { return MODEL; }
 
     @Override
-    public ResourceLocation getAnimationResource(IntegrityWeakEntity a) {
-        return ResourceLocation.fromNamespaceAndPath(TheBrokenScriptRemaked.MODID, "animations/integrityweak.animation.json");
-    }
+    public ResourceLocation getTextureResource(IntegrityWeakEntity animatable) { return TEXTURE; }
+
+    @Override
+    public ResourceLocation getAnimationResource(IntegrityWeakEntity animatable) { return ANIMATION; }
 }
