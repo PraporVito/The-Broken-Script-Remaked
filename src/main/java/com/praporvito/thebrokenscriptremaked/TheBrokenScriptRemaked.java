@@ -84,6 +84,12 @@ public class TheBrokenScriptRemaked {
    public static final DeferredHolder<EntityType<?>, EntityType<DisruptEntity>> DISRUPT = ENTITIES.register(
            "disrupt", () -> Builder.of(DisruptEntity::new, MobCategory.MONSTER).sized(0.8F, 0.9F).clientTrackingRange(128).build("disrupt")
    );
+   public static final DeferredHolder<EntityType<?>, EntityType<DownloadEntity>> DOWNLOAD = ENTITIES.register(
+           "download", () -> Builder.of(DownloadEntity::new, MobCategory.MONSTER).sized(1.2F, 4.5F).clientTrackingRange(64).build("download")
+   );
+   public static final DeferredHolder<EntityType<?>, EntityType<CircuitEntity>> CIRCUIT = ENTITIES.register(
+           "circuit", () -> Builder.of(CircuitEntity::new, MobCategory.MONSTER).sized(0.9F, 5.5F).clientTrackingRange(128).build("circuit")
+   );
    public static final DeferredHolder<EntityType<?>, EntityType<IntegrityBossEntity>> INTEGRITY_BOSS = ENTITIES.register(
            "integrity_boss", () -> Builder.of(IntegrityBossEntity::new, MobCategory.MONSTER).sized(1.8F, 9.0F).clientTrackingRange(64).build("integrity_boss")
    );
@@ -188,6 +194,8 @@ public class TheBrokenScriptRemaked {
       event.put(MIKHAIL_DAMAGED.get(), MikhailDamagedEntity.createAttributes().build());
       event.put(MIKHAIL_CORRUPTED.get(), MikhailCorruptedEntity.createAttributes().build());
       event.put(DISRUPT.get(), DisruptEntity.createAttributes().build());
+      event.put(DOWNLOAD.get(), DownloadEntity.createAttributes().build());
+      event.put(CIRCUIT.get(), CircuitEntity.createAttributes().build());
    }
 
    private void registerPackets(RegisterPayloadHandlersEvent event) {
@@ -284,6 +292,8 @@ public class TheBrokenScriptRemaked {
          event.registerEntityRenderer(MIKHAIL_DAMAGED.get(), MikhailDamagedRenderer::new);
          event.registerEntityRenderer(MIKHAIL_CORRUPTED.get(), MikhailCorruptedRenderer::new);
          event.registerEntityRenderer(DISRUPT.get(), DisruptRenderer::new);
+         event.registerEntityRenderer(DOWNLOAD.get(), DownloadRenderer::new);
+         event.registerEntityRenderer(CIRCUIT.get(), CircuitRenderer::new);
       }
 
       @SubscribeEvent

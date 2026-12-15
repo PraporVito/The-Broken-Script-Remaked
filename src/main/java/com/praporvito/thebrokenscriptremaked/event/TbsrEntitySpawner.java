@@ -7,6 +7,7 @@ import com.praporvito.thebrokenscriptremaked.network.BobickSpawnScarePayload;
 import com.praporvito.thebrokenscriptremaked.world.MikhailProgress;
 import com.praporvito.thebrokenscriptremaked.world.MoonPhaseManager;
 import com.praporvito.thebrokenscriptremaked.world.TbsrSpawnProgress;
+import com.praporvito.thebrokenscriptremaked.event.CircuitSkinwalkerHandler;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -42,10 +43,11 @@ public class TbsrEntitySpawner {
             tickBobick(level, currentDay);
         }
 
-        // 2. Слабый Integrity и Disrupt (каждые 200 тиков)
+        // 2. Слабый Integrity, Disrupt и Download (каждые 200 тиков)
         if (gameTime % 200 == 0) {
             tickIntegrityWeak(level, currentDay);
             tickDisrupt(level, currentDay);
+            tickDownload(level, currentDay);
         }
 
         // 3. Михаил и TSE Overhaul (каждые 400 тиков)
@@ -85,6 +87,110 @@ public class TbsrEntitySpawner {
                 }
             }
         }
+    }
+
+    private static void tickCircuit(ServerLevel level, long currentDay) {
+        if (!MoonPhaseManager.isCorrupted(currentDay)) return;
+
+        Player player = level.getRandomPlayer();
+        if (player == null) return;
+
+        // 1. Скинвалкер: случайное заражение ближайшего обычного моба (шанс 3% раз в 10 сек)
+        if (RANDOM.nextFloat() < 0.03F) {
+            var mobs = level.getEntitiesOfClass(Mob.class, player.getBoundingBox().inflate(48.0), m ->
+                    !(m instanceof com.praporvito.thebrokenscriptremaked.entity.ITbsLookable)
+                            && !(m instanceof com.praporvito.thebrokenscriptremaked.entity.AbstractIntegrityEntity)
+                            && !m.getPersistentData().getBoolean(CircuitSkinwalkerHandler.INFECTED_TAG)
+            );
+            if (!mobs.isEmpty()) {
+                Mob victim = mobs.get(RANDOM.nextInt(mobs.size()));
+                victim.getPersistentData().putBoolean(CircuitSkinwalkerHandler.INFECTED_TAG, true);
+            }
+        }
+
+        // 2. Спавн в шахте (если игрок под землёй Y < 50 и не видит небо)
+        if (player.getY() < 50 && !level.canSeeSky(player.blockPosition())) {
+            boolean alreadyExists = !level.getEntitiesOfClass(
+                    com.praporvito.thebrokenscriptremaked.entity.CircuitEntity.class,
+                    player.getBoundingBox().inflate(64.0)
+            ).isEmpty();
+            if (!alreadyExists && RANDOM.nextFloat() < 0.025F) {
+                spawnCircuitInCave(level, player);
+            }
+        }
+    }
+
+    public static boolean spawnCircuitInCave(ServerLevel level, Player player) {
+        for (int i = 0; i < 40; i++) {
+            double angle = RANDOM.nextDouble() * Math.PI * 2.0;
+            double dist = 12.0 + RANDOM.nextDouble() * 18.0;
+            int x = (int) (player.getX() + Math.cos(angle) * dist);
+            int z = (int) (player.getZ() + Math.sin(angle) * dist);
+            int y = (int) player.getY() + RANDOM.nextInt(7) - 3;
+
+            BlockPos pos = new BlockPos(x, y, z);
+            if (!level.isLoaded(pos) || level.canSeeSky(pos)) continue;
+            if (!level.getBlockState(pos.below()).isSolidRender(level, pos.below())) continue;
+            if (!level.getBlockState(pos).isAir() || !level.getBlockState(pos.above()).isAir()) continue;
+
+            var circuit = TheBrokenScriptRemaked.CIRCUIT.get().create(level);
+            if (circuit != null) {
+                circuit.moveTo(pos.getX() + 0.5D, pos.getY(), pos.getZ() + 0.5D, 0.0F, 0.0F);
+                circuit.setCaveMode();
+                level.addFreshEntity(circuit);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void tickDownload(ServerLevel level, long currentDay) {
+        if (!MoonPhaseManager.isCorrupted(currentDay)) return;
+
+        Player player = level.getRandomPlayer();
+        if (player == null || player.isCreative() || player.isSpectator()) return;
+
+        // Не спавним, если рядом уже есть Download
+        boolean alreadyExists = !level.getEntitiesOfClass(
+                com.praporvito.thebrokenscriptremaked.entity.DownloadEntity.class,
+                player.getBoundingBox().inflate(64.0)
+        ).isEmpty();
+        if (alreadyExists) return;
+
+        // Редкий шанс: 1.5% каждые 10 секунд (~1 раз в 11 минут)
+        if (RANDOM.nextFloat() >= 0.015F) return;
+
+        spawnDownloadBehind(level, player);
+    }
+
+    public static boolean spawnDownloadBehind(ServerLevel level, Player player) {
+        Vec3 look = player.getLookAngle();
+        // Горизонтальный вектор "назад" за спину игрока
+        Vec3 back = new Vec3(-look.x, 0.0, -look.z);
+        if (back.lengthSqr() < 1.0E-4) {
+            double yawRad = Math.toRadians(player.getYRot());
+            back = new Vec3(Math.sin(yawRad), 0.0, -Math.cos(yawRad));
+        } else {
+            back = back.normalize();
+        }
+
+        double dist = 4.5 + RANDOM.nextDouble() * 3.5; // 4.5 - 8.0 блоков за спиной
+        double sideOffset = (RANDOM.nextDouble() - 0.5) * 2.5; // Небольшое смещение влево/вправо
+        Vec3 right = new Vec3(-back.z, 0.0, back.x);
+
+        double spawnX = player.getX() + back.x * dist + right.x * sideOffset;
+        double spawnZ = player.getZ() + back.z * dist + right.z * sideOffset;
+        double spawnY = player.getY();
+
+        BlockPos checkPos = BlockPos.containing(spawnX, spawnY, spawnZ);
+        if (!level.isLoaded(checkPos)) return false;
+
+        var download = TheBrokenScriptRemaked.DOWNLOAD.get().create(level);
+        if (download == null) return false;
+
+        download.moveTo(spawnX, spawnY, spawnZ, player.getYRot(), 0.0F);
+        level.addFreshEntity(download);
+        return true;
     }
 
     private static void tickIntegrityWeak(ServerLevel level, long currentDay) {

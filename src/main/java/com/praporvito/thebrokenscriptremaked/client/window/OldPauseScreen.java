@@ -1,6 +1,8 @@
 package com.praporvito.thebrokenscriptremaked.client.window;
 
 import com.praporvito.thebrokenscriptremaked.client.EventMenuHandler;
+import com.praporvito.thebrokenscriptremaked.entity.CircuitEntity;
+import com.praporvito.thebrokenscriptremaked.entity.DisruptEntity;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -10,6 +12,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.options.OptionsScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
 import org.lwjgl.glfw.GLFW;
 
 public class OldPauseScreen extends Screen {
@@ -45,8 +48,11 @@ public class OldPauseScreen extends Screen {
         this.resumeBaseX = this.resumeButton.getX();
         this.resumeBaseY = this.resumeButton.getY();
 
-        // 2. Сохранить и выйти в меню
+        // 2. Сохранить и выйти в меню (заблокировано во время погони/атаки сущностей)
         this.exitButton = this.addRenderableWidget(Button.builder(Component.literal("Save and quit to title"), b -> {
+            if (isPauseLocked()) {
+                return;
+            }
             if (Minecraft.getInstance().level != null) {
                 Minecraft.getInstance().level.disconnect();
             }
@@ -68,9 +74,34 @@ public class OldPauseScreen extends Screen {
         return widget == this.exitButton;
     }
 
+    public static boolean isPauseLocked() {
+        if (EventMenuHandler.isMenuLocked()) {
+            return true;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || mc.player == null) {
+            return false;
+        }
+
+        for (Entity entity : mc.level.getEntities(mc.player, mc.player.getBoundingBox().inflate(128.0))) {
+            if (entity instanceof DisruptEntity disrupt) {
+                int state = disrupt.getAiState();
+                if (state == DisruptEntity.STATE_ANGRY || state == DisruptEntity.STATE_CHASE) {
+                    return true;
+                }
+            } else if (entity instanceof CircuitEntity circuit) {
+                int state = circuit.getAiState();
+                if (state == CircuitEntity.STATE_ANGRY || circuit.isChasing()) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     @Override
     public void render(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
-        boolean locked = EventMenuHandler.isMenuLocked();
+        boolean locked = isPauseLocked();
         float time = (Util.getMillis() % 100000L) / 1000.0F;
 
         if (this.resumeButton != null) {

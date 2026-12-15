@@ -1,0 +1,48 @@
+{
+	"format_version": "1.12.0",
+	"minecraft:geometry": [
+		{
+			"description": {
+				"identifier": "geometry.unknown",
+				"texture_width": 128,
+				"texture_height": 128,
+				"visible_bounds_width": 6,
+				"visible_bounds_height": 6.5,
+				"visible_bounds_offset": [0, 2.75, 0]
+			},
+			"bones": [
+				{
+					"name": "all",
+					"pivot": [0, 0, 0],
+					"cubes": [
+						{"origin": [-13, 0, 0], "size": [26, 50, 0], "uv": [0, 0]}
+					]
+				},
+				{
+					"name": "bone2",
+					"parent": "all",
+					"pivot": [-13, 27, 0],
+					"cubes": [
+						{"origin": [-20.5, 27, 0], "size": [16, 27, 0], "pivot": [-12.5, 27, 0], "rotation": [0, 0, -35], "uv": [32, 50]}
+					]
+				},
+				{
+					"name": "bone3",
+					"parent": "all",
+					"pivot": [0, 50, 0],
+					"cubes": [
+						{"origin": [-8, 50, 0], "size": [16, 27, 0], "uv": [0, 50]}
+					]
+				},
+				{
+					"name": "bone4",
+					"parent": "all",
+					"pivot": [-13, 27, 0],
+					"cubes": [
+						{"origin": [-20.5, 27, 0], "size": [16, 27, 0], "pivot": [-12.5, 27, 0], "rotation": [0, 0, -142.5], "uv": [52, 0]}
+					]
+				}
+			]
+		}
+	]
+}

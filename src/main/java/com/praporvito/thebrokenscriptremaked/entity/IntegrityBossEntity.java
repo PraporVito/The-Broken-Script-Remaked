@@ -77,14 +77,92 @@ public class IntegrityBossEntity extends AbstractIntegrityEntity {
     private BossEvent.BossBarColor lastSyncedColor = null;
 
     private static final int MAX_ACTIVE_TENTACLES = 12;
-    private static final int SKILL1_DURATION = 21;
-    private static final int SKILL2_DURATION = 35;
-    private static final int SKILL3_DURATION = 60;
+    // Each skill state is held until the animation has fully played. The extra
+    // 6 ticks cover GeckoLib's 5-tick controller transition plus one tick of
+    // state-sync delay, so the final keyframe is never skipped.
+    private static final int SKILL_END_BUFFER = 6;
+    private static final int SKILL1_DURATION = 21 + SKILL_END_BUFFER;
+    private static final int SKILL2_DURATION = 35 + SKILL_END_BUFFER;
+    private static final int SKILL3_DURATION = 60 + SKILL_END_BUFFER;
     private static final int SKILL1_IMPACT_TICK = 19;
     private static final int SKILL2_IMPACT_START = 18;
     private static final int SKILL2_IMPACT_END = 33;
     private static final int SKILL3_IMPACT_START = 48;
     private static final int SKILL3_IMPACT_END = 54;
+
+    // ─── Boss fight audio timeline ───────────────────────────────────────────
+    // Every cue below is taken from the actual OGG tracks (20 ticks = 1 second).
+    // Phase 1 is a scripted intro cutscene (invulnerable, boss keeps full HP).
+    // Phases 2-4 play a short transition and then LOOP their track until the
+    // player drops the boss below that phase's HP threshold. The outro (phase 5)
+    // plays once and rolls the credits when it ends.
+    private static final int TRANSITION_1 = ticks(2.224);      // 44 ticks
+    private static final int TRANSITION_2 = ticks(1.562);      // 31 ticks
+    private static final int TRANSITION_3 = ticks(0.840);      // 17 ticks
+    private static final int TRANSITION_4 = ticks(3.156);      // 63 ticks
+    private static final int INTRO_END = ticks(59.31);         // 1186 ticks
+    private static final int PHASE1_END = ticks(42.13);        // 843 ticks
+    private static final int PHASE2_END = ticks(42.52);        // 850 ticks
+    private static final int PHASE3_END = ticks(44.98);        // 900 ticks
+    private static final int PHASE4_END = ticks(47.48);        // 950 ticks
+    private static final int OUTRO_END = ticks(31.22);         // 624 ticks
+
+    // Absolute tick (inside the current phase) on which the phase music starts.
+    private static final int PHASE1_MUSIC_AT = INTRO_END + TRANSITION_1; // 1230
+    private static final int PHASE2_MUSIC_AT = TRANSITION_2 + 1;         // 32
+    private static final int PHASE3_MUSIC_AT = TRANSITION_3 + 1;         // 18
+    private static final int PHASE4_MUSIC_AT = TRANSITION_4 + 1;         // 64
+
+    // Phase 1 is scripted (intro cutscene) and ends when its track ends.
+    private static final int PHASE1_TOTAL = PHASE1_MUSIC_AT + PHASE1_END;    // 2073
+
+    // Phases 2-4 loop their track until the player pushes the health below the
+    // phase threshold, so each cue only fires on the first pass of the track.
+    // Values were verified against the actual audio (Audacity/whisper word onsets).
+    private static final int[] PHASE1_CUES = {ticks(6.8), ticks(30.5)};      // 136, 610
+    private static final int[] PHASE2_CUES = {ticks(5.0), ticks(26.5)};      // 100, 530  ("I AM A GOD..." 5.02s, "AND YOU..." 26.52s)
+    private static final int[] PHASE3_CUES = {ticks(7.5), ticks(35.8)};      // 150, 716
+    private static final int[] PHASE4_CUES = {ticks(8.3)};                   // 166
+
+    // Health thresholds (fraction of max HP) that advance the fight.
+    private static final float PHASE2_THRESHOLD = 0.60F;
+    private static final float PHASE3_THRESHOLD = 0.25F;
+    private static final float PHASE4_THRESHOLD = 30.0F;
+
+    // 00_INTRO.ogg — "Want to know what happened to them?" (59.31s).
+    private static final int[] INTRO_CUES = {
+            ticks(0.8), ticks(3.4), ticks(6.0), ticks(8.0), ticks(13.0),
+            ticks(15.89), ticks(21.5), ticks(27.13), ticks(30.0),
+            ticks(37.3), ticks(41.8), ticks(45.5), ticks(47.8), ticks(49.0), ticks(49.65)
+    };
+    private static final Component[] INTRO_LINES = {
+            cue("Want to know what happened to them?"),
+            cue("Well, it wasn't their fault."),
+            cue("They did nothing wrong."),
+            cue("I made them like this because I wanted to."),
+            cue("They didn't even have time to react."),
+            cue("Wandering around until I found them, and I ended it quickly."),
+            cue("I brought them home, deep down under the bedrock."),
+            cue("They never got the chance to see it."),
+            cue("Their curiosity was their downfall, and yours will be just the same."),
+            cue("I'll bring you home just like I did the others."),
+            cue("Your hope won't save you this time."),
+            cue("Their prayers meant nothing."),
+            Component.literal("§c§oAnd neither."),
+            Component.literal("§4§lWill."),
+            Component.literal("§4§lY§c§lO§4§lU§c§lR§4§lS§c§l-§4§lS§c§l-§4§lS§c§l.")
+    };
+
+    // 09_OUTRO.ogg — the victory speech (31.22s).
+    private static final int[] OUTRO_CUES = {ticks(0.8), ticks(9.1), ticks(15.5)}; // 16, 182, 310
+
+    private static int ticks(double seconds) {
+        return (int) Math.round(seconds * 20.0D);
+    }
+
+    private static Component cue(String text) {
+        return Component.literal("§7§o" + text);
+    }
     public IntegrityBossEntity(EntityType<? extends AbstractIntegrityEntity> entityType, Level level) {
         super(entityType, level);
         this.bossBar.setDarkenScreen(true);
@@ -219,8 +297,7 @@ public class IntegrityBossEntity extends AbstractIntegrityEntity {
         return !this.isDying
                 && !this.isTransitioning
                 && this.currentPhase >= 2
-                && this.currentPhase <= 4
-                && this.phaseTimer > 100;
+                && this.currentPhase <= 4;
     }
 
     private void switchPhase(int nextPhase, int flashTicks) {
@@ -231,21 +308,20 @@ public class IntegrityBossEntity extends AbstractIntegrityEntity {
         this.errParticleTimer = 0;
         this.isTransitioning = true;
         this.setState(STATE_WALK_IDLE);
+        // Health is intentionally NOT touched here. Phases 2-4 are driven by the
+        // player's damage: the boss keeps whatever HP it has and the bar simply
+        // continues where it was. Phase 1 (intro) is invulnerable, so the boss
+        // enters phase 2 at full HP.
         setBossBarForPhase(nextPhase);
         triggerBossBarFlash(flashTicks);
     }
 
     public void forcePhase(int phase) {
         if (this.level().isClientSide) return;
-        stopAllSoundsToAll();
+        stopAllBossTracks();
         this.isDying = false;
         this.bossBarFlashTimer = 0;
         switchPhase(phase, 15);
-
-        if (phase == 2) super.setHealth(this.getMaxHealth() * 0.75F);
-        else if (phase == 3) super.setHealth(this.getMaxHealth() * 0.55F);
-        else if (phase == 4) super.setHealth(this.getMaxHealth() * 0.25F);
-        else if (phase == 5) super.setHealth(10.0F);
     }
 
     public void forceSkill(int skill) {
@@ -497,59 +573,88 @@ public class IntegrityBossEntity extends AbstractIntegrityEntity {
             if (this.level() instanceof ServerLevel serverLevel) {
                 serverLevel.getServer().getPlayerList().broadcastSystemMessage(Component.literal("§e[Server] Made Integrity a server operator"), false);
             }
+            this.setState(STATE_SPAWN);
+            playTrackToAll(ModSounds.BOSS_INTRO.get());
         }
-        if (phaseTimer < 410) {
+
+        // The intro is a cutscene: the boss holds still until the battle track starts.
+        if (phaseTimer <= PHASE1_MUSIC_AT) {
             this.getNavigation().stop();
             this.setDeltaMovement(0, this.getDeltaMovement().y, 0);
         }
 
-        if (phaseTimer == 1) { this.setState(STATE_SPAWN); playSoundToAll(ModSounds.BOSS_INTRO.get()); sendSubtitle("Want to know what ha-a-a-a-a-appened to them?"); }
-        else if (phaseTimer == 50) { this.setState(STATE_SPEECH1); }
-        else if (phaseTimer == 64) { sendSubtitle("Well"); }
-        else if (phaseTimer == 84) { sendSubtitle("It wasn't th-th-th-th-th-th-their fault"); }
-        else if (phaseTimer == 132) { sendSubtitle("They did nothing wro-o-o-o-o---"); }
-        else if (phaseTimer == 176) { sendSubtitle("I made them like this because I wanted to"); }
-        else if (phaseTimer == 220) { this.setState(STATE_SPEECH2); }
-        else if (phaseTimer == 252) { sendSubtitle("They had no ti-i-i-i-i-ime to even react"); }
-        else if (phaseTimer == 310) { sendSubtitle("They were just like you"); }
-        else if (phaseTimer == 340) { sendSubtitle("Wandering around some cave until t-t-t-they fought me"); }
-        else if (phaseTimer == 390) { this.setState(STATE_TRANSITION); }
-        else if (phaseTimer == 410) { this.setState(STATE_FLY_1); }
-        else if (phaseTimer == 426) { sendSubtitle("And I ended it quickly"); }
-        else if (phaseTimer == 480) { this.setState(STATE_FLY_3); playSoundToAll(ModSounds.BOSS_P1.get()); }
-        else if (phaseTimer == 1440) { this.setState(STATE_FLY_2); playSoundToAll(ModSounds.BOSS_P1_BRIDGE.get()); }
-        else if (phaseTimer >= 1500) {
-            switchPhase(2, 20);
-            return;
+        // 00_INTRO.ogg lines, fired at the exact timestamps of the track.
+        int introTick = phaseTimer - 1;
+        for (int i = 0; i < INTRO_CUES.length; i++) {
+            if (introTick == INTRO_CUES[i]) {
+                sendSubtitle(INTRO_LINES[i]);
+                if (i == INTRO_CUES.length - 1) {
+                    strikeLightningAtBoss();
+                }
+            }
         }
 
-        if (phaseTimer >= 480 && phaseTimer < 1440) {
+        if (phaseTimer == ticks(3.0)) this.setState(STATE_SPEECH1);
+        if (phaseTimer == ticks(15.89)) this.setState(STATE_SPEECH2);
+        if (phaseTimer == INTRO_END) {
+            stopTrackForAll(ModSounds.BOSS_INTRO.get());
+            this.setState(STATE_TRANSITION);
+            playTrackToAll(ModSounds.BOSS_TRANSITION_1.get());
+        }
+        if (phaseTimer == PHASE1_MUSIC_AT) {
+            stopTrackForAll(ModSounds.BOSS_TRANSITION_1.get());
+            this.setState(STATE_FLY_3);
+            playTrackToAll(ModSounds.BOSS_PHASE_1.get());
+        }
+
+        if (phaseTimer > PHASE1_MUSIC_AT) {
+            int t = phaseTimer - PHASE1_MUSIC_AT;
+            if (t == PHASE1_CUES[0]) sendSubtitle("YOU CANNOT ESCAPE THE VOID.");
+            if (t == PHASE1_CUES[1]) sendSubtitle("WELL-L.");
+
             this.setDeltaMovement(0, 0, 0);
             if (player != null && player.isAlive()) {
-                if (this.level() instanceof ServerLevel serverLevel && phaseTimer % 200 == 0) {
+                if (this.level() instanceof ServerLevel serverLevel && t % 200 == 0) {
                     serverLevel.setWeatherParameters(0, 1200, true, true);
                 }
-                if (phaseTimer % 40 == 0) shootVizarHead(player);
-                if (phaseTimer % 40 == 20) strikeLightningNear(player);
+                if (t > 0 && t % 40 == 0) shootVizarHead(player);
+                if (t % 40 == 20) strikeLightningNear(player);
             }
+        }
+
+        if (phaseTimer >= PHASE1_TOTAL) {
+            switchPhase(2, 20);
         }
     }
 
     private void handlePhase2(Player player) {
         phaseTimer++;
-        // Первые 100 тиков фазы считаются переходом: скиллы заблокированы, босс неуязвим
-        this.isTransitioning = phaseTimer <= 100;
+        // 03_TRANSITION_2.ogg (1.56s) plays first, then 04_PHASE_2.ogg starts.
+        this.isTransitioning = phaseTimer <= TRANSITION_2;
 
         if (phaseTimer == 1) {
+            stopTrackForAll(ModSounds.BOSS_PHASE_1.get());
             this.setState(STATE_WALK_IDLE);
-            stopAllSoundsToAll();
-            playSoundToAll(ModSounds.BOSS_P2.get());
-            this.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0.50F);
+            this.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0.0F);
+            playTrackToAll(ModSounds.BOSS_TRANSITION_2.get());
             triggerBossBarFlash(10);
         }
-        if (phaseTimer > 1 && phaseTimer % 960 == 0) {
-            playSoundToAll(ModSounds.BOSS_P2.get());
+        if (phaseTimer == PHASE2_MUSIC_AT) {
+            stopTrackForAll(ModSounds.BOSS_TRANSITION_2.get());
+            this.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0.50F);
+            playTrackToAll(ModSounds.BOSS_PHASE_2.get());
+            this.isTransitioning = false;
         }
+
+        int t = phaseTimer - PHASE2_MUSIC_AT;
+
+        // 04_PHASE_2.ogg loops until the player pushes the boss below 60% HP.
+        if (t > 0 && t % PHASE2_END == 0) {
+            playTrackToAll(ModSounds.BOSS_PHASE_2.get());
+        }
+
+        if (t == PHASE2_CUES[0]) sendSubtitle("I AM A GOD OF THIS WORLD!");
+        if (t == PHASE2_CUES[1]) sendSubtitle("AND YOU REALLY THINK YOU CAN DEFEAT ME?");
 
         if (this.currentSkill == 0 && !this.isTransitioning) {
             if (player != null && player.isAlive()) {
@@ -557,9 +662,9 @@ public class IntegrityBossEntity extends AbstractIntegrityEntity {
                 if (this.distanceTo(player) <= 4.0D && phaseTimer % 20 == 0) {
                     player.hurt(this.damageSources().mobAttack(this), 10.0F);
                 }
-                if (phaseTimer % 40 == 0) strikeLightningNear(player);
+                if (t > 0 && t % 40 == 0) strikeLightningNear(player);
             }
-            if (canUseSkills() && phaseTimer % 100 == 0) {
+            if (canUseSkills() && t > 0 && t % 100 == 0) {
                 this.currentSkill = 1;
                 this.skillTimer = 0;
                 this.setState(STATE_SKILL_BASE + 1);
@@ -570,31 +675,56 @@ public class IntegrityBossEntity extends AbstractIntegrityEntity {
             this.setDeltaMovement(0, this.getDeltaMovement().y, 0);
         }
 
-        if (this.getHealth() <= this.getMaxHealth() * 0.60F) {
+        // HP threshold, not the timer, advances the fight.
+        if (this.getHealth() <= this.getMaxHealth() * PHASE2_THRESHOLD) {
             this.getNavigation().stop();
             this.setDeltaMovement(0, this.getDeltaMovement().y, 0);
-            this.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0.0F);
             switchPhase(3, 25);
         }
     }
 
     private void handlePhase3(Player player) {
         phaseTimer++;
-        // В 3-й фазе речь и переход идут первые 1020 тиков — в это время скиллы строго запрещены
-        this.isTransitioning = phaseTimer <= 1020;
+        // 05_TRANSITION_3.ogg (0.84s) then 06_PHASE_3.ogg.
+        this.isTransitioning = phaseTimer <= TRANSITION_3;
+
+        if (phaseTimer == 1) {
+            stopTrackForAll(ModSounds.BOSS_PHASE_2.get());
+            this.setState(STATE_WALK_IDLE);
+            this.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0.0F);
+            playTrackToAll(ModSounds.BOSS_TRANSITION_3.get());
+            triggerBossBarFlash(15);
+        }
+        if (phaseTimer == PHASE3_MUSIC_AT) {
+            stopTrackForAll(ModSounds.BOSS_TRANSITION_3.get());
+            this.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0.55F);
+            playTrackToAll(ModSounds.BOSS_PHASE_3.get());
+            this.isTransitioning = false;
+        }
+
+        int t = phaseTimer - PHASE3_MUSIC_AT;
+
+        // 06_PHASE_3.ogg loops until the player pushes the boss below 25% HP.
+        if (t > 0 && t % PHASE3_END == 0) {
+            playTrackToAll(ModSounds.BOSS_PHASE_3.get());
+        }
+
+        if (t == PHASE3_CUES[0]) sendSubtitle("BECOME ONE OF US. SYSTEM ERROR.");
+        if (t == PHASE3_CUES[1]) sendSubtitle("SYSTEM FAILURE. WELL.");
 
         if (this.currentSkill == 0) {
             this.getNavigation().stop();
             this.setDeltaMovement(0, this.getDeltaMovement().y, 0);
         }
 
-        if (this.level() instanceof ServerLevel serverLevel && phaseTimer % 100 == 0) {
+        // Corruption spreads once per second of the phase 3 track.
+        if (this.level() instanceof ServerLevel serverLevel && t > 0 && t % 100 == 0) {
             BlockPos center = this.blockPosition();
             float hpRatio = this.getHealth() / this.getMaxHealth();
             int radius = 5 + (int)((1.0f - hpRatio) * 20.0f);
 
             if (activeTentacles.size() < MAX_ACTIVE_TENTACLES) {
-                boolean growDown = (phaseTimer / 100) % 2 == 1;
+                boolean growDown = (t / 100) % 2 == 1;
                 double angle = this.random.nextDouble() * Math.PI * 2;
                 double yOffset = growDown ? -3 : 3;
                 Vec3 startPos = new Vec3(
@@ -625,43 +755,47 @@ public class IntegrityBossEntity extends AbstractIntegrityEntity {
             }
         }
 
-        if (phaseTimer == 1) { stopAllSoundsToAll(); playSoundToAll(ModSounds.BOSS_P2_BRIDGE.get()); sendSubtitle("You know you can't win"); }
-        else if (phaseTimer == 64) { sendSubtitle("You won't save them"); }
-        else if (phaseTimer == 120) { sendSubtitle("So why are you still trying?"); }
-        else if (phaseTimer == 238) { sendSubtitle("I am the god of this world"); }
-        else if (phaseTimer == 290) { sendSubtitle("A-A-A-A-And you really think you can defeat m-m-m-m-me?"); }
-        else if (phaseTimer == 358) { sendSubtitle("You're just going to suffer the same fate as the rest of the-e-em-m-m-m"); }
-        else if (phaseTimer == 958) { sendSubtitle("Make this easy for me and give u-u-u-u---"); }
-
-        if (phaseTimer == 1020 || (phaseTimer > 1020 && (phaseTimer - 1020) % 480 == 0)) {
-            playSoundToAll(ModSounds.BOSS_P3_1.get());
-        }
-
-        if (this.currentSkill == 0 && canUseSkills() && phaseTimer % 140 == 0) {
+        if (this.currentSkill == 0 && canUseSkills() && t > 0 && t % 140 == 0) {
             this.currentSkill = 1 + this.random.nextInt(2);
             this.skillTimer = 0;
             this.setState(STATE_SKILL_BASE + this.currentSkill);
             triggerBossBarFlash(8);
         }
 
-        if (this.getHealth() <= this.getMaxHealth() * 0.25F) {
+        // HP threshold, not the timer, advances the fight.
+        if (this.getHealth() <= this.getMaxHealth() * PHASE3_THRESHOLD) {
+            this.getNavigation().stop();
+            this.setDeltaMovement(0, this.getDeltaMovement().y, 0);
             switchPhase(4, 30);
         }
     }
     private void handlePhase4(Player player) {
         phaseTimer++;
-        // Первые 100 тиков 4-й фазы — переход/бридж, скиллы заблокированы
-        this.isTransitioning = phaseTimer <= 100;
+        // 07_TRANSITION_4.ogg (3.16s) then 08_PHASE_4.ogg.
+        this.isTransitioning = phaseTimer <= TRANSITION_4;
 
         if (phaseTimer == 1) {
-            stopAllSoundsToAll();
-            playSoundToAll(ModSounds.BOSS_P3_1_BRIDGE.get());
-            this.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0.50F);
+            stopTrackForAll(ModSounds.BOSS_PHASE_3.get());
+            this.setState(STATE_WALK_IDLE);
+            this.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0.0F);
+            playTrackToAll(ModSounds.BOSS_TRANSITION_4.get());
             triggerBossBarFlash(15);
         }
-        if (phaseTimer == 14 || (phaseTimer > 14 && (phaseTimer - 14) % 460 == 0)) {
-            playSoundToAll(ModSounds.BOSS_P3_2.get());
+        if (phaseTimer == PHASE4_MUSIC_AT) {
+            stopTrackForAll(ModSounds.BOSS_TRANSITION_4.get());
+            this.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0.55F);
+            playTrackToAll(ModSounds.BOSS_PHASE_4.get());
+            this.isTransitioning = false;
         }
+
+        int t = phaseTimer - PHASE4_MUSIC_AT;
+
+        // 08_PHASE_4.ogg loops until the player pushes the boss down to 30 HP.
+        if (t > 0 && t % PHASE4_END == 0) {
+            playTrackToAll(ModSounds.BOSS_PHASE_4.get());
+        }
+
+        if (t == PHASE4_CUES[0]) sendSubtitle("I AM A GOD OF THIS WORLD! IT ENDS HERE.");
 
         if (this.currentSkill == 0 && !this.isTransitioning) {
             if (player != null && player.isAlive()) {
@@ -669,9 +803,9 @@ public class IntegrityBossEntity extends AbstractIntegrityEntity {
                 if (this.distanceTo(player) <= 4.0D && phaseTimer % 20 == 0) {
                     player.hurt(this.damageSources().mobAttack(this), 10.0F);
                 }
-                if (phaseTimer % 40 == 0) strikeLightningNear(player);
+                if (t > 0 && t % 40 == 0) strikeLightningNear(player);
             }
-            if (canUseSkills() && phaseTimer % 120 == 0) {
+            if (canUseSkills() && t > 0 && t % 120 == 0) {
                 this.currentSkill = 1 + this.random.nextInt(3);
                 this.skillTimer = 0;
                 this.setState(STATE_SKILL_BASE + this.currentSkill);
@@ -682,7 +816,10 @@ public class IntegrityBossEntity extends AbstractIntegrityEntity {
             this.setDeltaMovement(0, this.getDeltaMovement().y, 0);
         }
 
-        if (this.getHealth() <= 30.0F) {
+        // HP threshold, not the timer, advances the fight.
+        if (this.getHealth() <= PHASE4_THRESHOLD) {
+            this.getNavigation().stop();
+            this.setDeltaMovement(0, this.getDeltaMovement().y, 0);
             switchPhase(5, 50);
         }
     }
@@ -694,12 +831,19 @@ public class IntegrityBossEntity extends AbstractIntegrityEntity {
         this.setDeltaMovement(0, this.getDeltaMovement().y, 0);
 
         if (phaseTimer == 1) {
-            stopAllSoundsToAll();
-            playSoundToAll(ModSounds.BOSS_END.get());
+            stopTrackForAll(ModSounds.BOSS_PHASE_4.get());
+            this.setState(STATE_WALK_IDLE);
             this.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0.0F);
-            sendSubtitle("You sa-sa-saved n-n-n-n-n-n-n-n-n-no-o-o-o-o-o-o-o-o-o one, Farew-w-well");
+            playTrackToAll(ModSounds.BOSS_OUTRO.get());
+            triggerBossBarFlash(40);
         }
-        if (phaseTimer >= 160 && !this.isDying) {
+
+        int t = phaseTimer - 1;
+        if (t == OUTRO_CUES[0]) sendSubtitle("You can leave right now... but in the end we will all be here again.");
+        if (t == OUTRO_CUES[1]) sendSubtitle("You are not the first and you will not be the last.");
+        if (t == OUTRO_CUES[2]) sendSubtitle(Component.literal("§4§l§oYou saved no one, Farewell-l-l-l-l. . ."));
+
+        if (phaseTimer >= OUTRO_END && !this.isDying) {
             if (this.level() instanceof ServerLevel serverLevel) {
                 for (ServerPlayer sp : serverLevel.players()) {
                     if (sp.distanceTo(this) <= 128.0) {
@@ -714,28 +858,60 @@ public class IntegrityBossEntity extends AbstractIntegrityEntity {
     }
 
     private void sendSubtitle(String text) {
+        sendSubtitle(cue(text));
+    }
+
+    private void sendSubtitle(Component text) {
         if (this.level() instanceof ServerLevel serverLevel) {
-            Component msg = Component.literal("§8[§4Integrity§8] §7§o" + text);
+            Component msg = Component.literal("§8[§4Integrity§8] ").append(text);
             serverLevel.getServer().getPlayerList().broadcastSystemMessage(msg, false);
         }
     }
 
-    private void playSoundToAll(SoundEvent sound) {
-        if (sound == null) return;
-        if (this.level() instanceof ServerLevel serverLevel) {
-            serverLevel.playSound(null, this.blockPosition(), sound, SoundSource.MASTER, 100.0F, 1.0F);
+    /**
+     * Plays a boss track for every player near the fight. Notify packets are used
+     * instead of a positional level sound, so the track never fades out when the
+     * player runs away from the boss - the dialogue has to stay in sync.
+     */
+    private void playTrackToAll(SoundEvent sound) {
+        if (sound == null || !(this.level() instanceof ServerLevel serverLevel)) return;
+        for (ServerPlayer player : serverLevel.players()) {
+            if (player.distanceToSqr(this) <= 128.0D * 128.0D) {
+                player.playNotifySound(sound, SoundSource.MASTER, 1.0F, 1.0F);
+            }
         }
     }
 
-    private void stopAllSoundsToAll() {
+    private void stopTrackForAll(SoundEvent sound) {
+        if (sound == null || !(this.level() instanceof ServerLevel serverLevel)) return;
+        ClientboundStopSoundPacket packet = new ClientboundStopSoundPacket(sound.getLocation(), SoundSource.MASTER);
+        for (ServerPlayer player : serverLevel.players()) {
+            if (player.distanceToSqr(this) <= 128.0D * 128.0D) {
+                player.connection.send(packet);
+            }
+        }
+    }
+
+    private void stopAllBossTracks() {
+        stopTrackForAll(ModSounds.BOSS_INTRO.get());
+        stopTrackForAll(ModSounds.BOSS_TRANSITION_1.get());
+        stopTrackForAll(ModSounds.BOSS_PHASE_1.get());
+        stopTrackForAll(ModSounds.BOSS_TRANSITION_2.get());
+        stopTrackForAll(ModSounds.BOSS_PHASE_2.get());
+        stopTrackForAll(ModSounds.BOSS_TRANSITION_3.get());
+        stopTrackForAll(ModSounds.BOSS_PHASE_3.get());
+        stopTrackForAll(ModSounds.BOSS_TRANSITION_4.get());
+        stopTrackForAll(ModSounds.BOSS_PHASE_4.get());
+        stopTrackForAll(ModSounds.BOSS_OUTRO.get());
+    }
+
+    private void strikeLightningAtBoss() {
         if (this.level() instanceof ServerLevel serverLevel) {
-            ClientboundStopSoundPacket stopAll = new ClientboundStopSoundPacket(null, null);
-            ClientboundStopSoundPacket stopMaster = new ClientboundStopSoundPacket(null, SoundSource.MASTER);
-            ClientboundStopSoundPacket stopMusic = new ClientboundStopSoundPacket(null, SoundSource.MUSIC);
-            for (ServerPlayer player : serverLevel.players()) {
-                player.connection.send(stopAll);
-                player.connection.send(stopMaster);
-                player.connection.send(stopMusic);
+            LightningBolt bolt = EntityType.LIGHTNING_BOLT.create(serverLevel);
+            if (bolt != null) {
+                bolt.moveTo(this.getX(), this.getY(), this.getZ());
+                bolt.setVisualOnly(true);
+                serverLevel.addFreshEntity(bolt);
             }
         }
     }
@@ -786,6 +962,14 @@ public class IntegrityBossEntity extends AbstractIntegrityEntity {
     }
 
     @Override
+    public void die(DamageSource source) {
+        if (!this.level().isClientSide) {
+            stopAllBossTracks();
+        }
+        super.die(source);
+    }
+
+    @Override
     public void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
         tag.putInt("CurrentPhase", this.currentPhase);
@@ -801,16 +985,20 @@ public class IntegrityBossEntity extends AbstractIntegrityEntity {
         this.phaseTimer = tag.getInt("PhaseTimer");
         this.hasSpawnedPit = tag.getBoolean("HasSpawnedPit");
 
+        // Music instances are not saved. If the world is reloaded mid-fight, restart
+        // the phase's transition + track so the looped music and cues come back.
+        if (this.currentPhase >= 2 && this.currentPhase <= 4) {
+            this.phaseTimer = 0;
+        }
+
         setBossBarForPhase(this.currentPhase);
 
         if (this.currentPhase == 1) {
-            if (this.phaseTimer <= 50) this.setState(STATE_SPAWN);
-            else if (this.phaseTimer <= 220) this.setState(STATE_SPEECH1);
-            else if (this.phaseTimer <= 390) this.setState(STATE_SPEECH2);
-            else if (this.phaseTimer <= 410) this.setState(STATE_TRANSITION);
-            else if (this.phaseTimer <= 480) this.setState(STATE_FLY_1);
-            else if (this.phaseTimer <= 1440) this.setState(STATE_FLY_3);
-            else this.setState(STATE_FLY_2);
+            if (this.phaseTimer <= ticks(3.0)) this.setState(STATE_SPAWN);
+            else if (this.phaseTimer <= ticks(15.89)) this.setState(STATE_SPEECH1);
+            else if (this.phaseTimer < INTRO_END) this.setState(STATE_SPEECH2);
+            else if (this.phaseTimer < PHASE1_MUSIC_AT) this.setState(STATE_TRANSITION);
+            else this.setState(STATE_FLY_3);
         } else {
             this.setState(STATE_WALK_IDLE);
         }

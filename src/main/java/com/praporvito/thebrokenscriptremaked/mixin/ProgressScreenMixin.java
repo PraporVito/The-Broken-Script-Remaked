@@ -37,7 +37,7 @@ public abstract class ProgressScreenMixin extends Screen {
         }
         guiGraphics.fill(0, 0, width, height, 0xAA101010);
 
-        guiGraphics.drawCenteredString(mc.font, "Loading level", width / 2, height / 2 - 10, 0xFFFFFF);
+        guiGraphics.drawCenteredString(mc.font, "Loading level", width / 2, height / 2, 0xFFFFFF);
 
         ci.cancel();
     }

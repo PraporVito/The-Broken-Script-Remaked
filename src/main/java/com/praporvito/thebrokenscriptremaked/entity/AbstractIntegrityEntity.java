@@ -62,11 +62,11 @@ public abstract class AbstractIntegrityEntity extends PathfinderMob implements G
     protected static final RawAnimation BOSS_IDLE = RawAnimation.begin().thenLoop("bossidle");
     protected static final RawAnimation BOSS_FLY = RawAnimation.begin().thenLoop("bossfly");
     protected static final RawAnimation BOSS_TRANSITION = RawAnimation.begin().thenPlay("bossphase1transition");
-    protected static final RawAnimation BOSS_SPEECH1 = RawAnimation.begin().thenPlay("bossspech");
-    protected static final RawAnimation BOSS_SPEECH2 = RawAnimation.begin().thenPlay("bossspech").thenWait(1);
-    protected static final RawAnimation BOSS_SKILL1 = RawAnimation.begin().thenPlay("bossskill1");
-    protected static final RawAnimation BOSS_SKILL2 = RawAnimation.begin().thenPlay("bossskill2");
-    protected static final RawAnimation BOSS_SKILL3 = RawAnimation.begin().thenPlay("bossskill3");
+    protected static final RawAnimation BOSS_SPEECH1 = RawAnimation.begin().thenLoop("bossspech");
+    protected static final RawAnimation BOSS_SPEECH2 = RawAnimation.begin().thenLoop("bossspech");
+    protected static final RawAnimation BOSS_SKILL1 = RawAnimation.begin().thenPlayAndHold("bossskill1");
+    protected static final RawAnimation BOSS_SKILL2 = RawAnimation.begin().thenPlayAndHold("bossskill2");
+    protected static final RawAnimation BOSS_SKILL3 = RawAnimation.begin().thenPlayAndHold("bossskill3");
 
     @Override
     public void registerControllers(AnimatableManager.ControllerRegistrar controllers) {

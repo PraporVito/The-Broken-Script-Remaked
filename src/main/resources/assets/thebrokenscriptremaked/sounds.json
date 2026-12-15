@@ -1,64 +1,54 @@
 {
-"bobick_spawn": {
-"category": "hostile",
-"sounds": ["thebrokenscriptremaked:bobick_spawn"]
-},
-"bobick_chase_loop": {
-"category": "hostile",
-"sounds": ["thebrokenscriptremaked:bobick_chase_loop"]
-},
-"integrity_crunch": { "category": "hostile", "sounds": ["thebrokenscriptremaked:integrity_crunch"] },
-"integritychase": { "category": "hostile", "sounds": ["thebrokenscriptremaked:integritychase"] },
-"integrity_speech": { "category": "record", "sounds": [{ "name": "thebrokenscriptremaked:integrityspeech", "stream": true }] },
-"boss_intro": { "category": "record", "sounds": ["thebrokenscriptremaked:boss_intro"] },
-"boss_p1": { "category": "record", "sounds": ["thebrokenscriptremaked:boss_p1"] },
-"boss_p1_bridge": { "category": "record", "sounds": ["thebrokenscriptremaked:boss_p1_bridge"] },
-"boss_p2": { "category": "record", "sounds": ["thebrokenscriptremaked:boss_p2"] },
-"boss_p2_bridge": { "category": "record", "sounds": ["thebrokenscriptremaked:boss_p2_bridge"] },
-"boss_p3_1": { "category": "record", "sounds": ["thebrokenscriptremaked:boss_p3_1"] },
-"boss_p3_1_bridge": { "category": "record", "sounds": ["thebrokenscriptremaked:boss_p3_1_bridge"] },
-"boss_p3_2": { "category": "record", "sounds": ["thebrokenscriptremaked:boss_p3_2"] },
-"boss_p3_2_loop": { "category": "record", "sounds": ["thebrokenscriptremaked:boss_p3_2_loop"] },
-"boss_end": { "category": "record", "sounds": ["thebrokenscriptremaked:boss_end"] },
-"weak_intro": { "category": "record", "sounds": [{ "name": "thebrokenscriptremaked:weak_intro", "stream": true }] },
-"weak_phase1": { "category": "record", "sounds": [{ "name": "thebrokenscriptremaked:weak_phase1", "stream": true }] },
-"weak_phase1_transition": { "category": "record", "sounds": [{ "name": "thebrokenscriptremaked:weak_phase1_transition", "stream": true }] },
-"weak_phase2": { "category": "record", "sounds": [{ "name": "thebrokenscriptremaked:weak_phase2", "stream": true }] },
-"weak_phase2_transition": { "category": "record", "sounds": [{ "name": "thebrokenscriptremaked:weak_phase2_transition", "stream": true }] },
-"weak_phase3": { "category": "record", "sounds": [{ "name": "thebrokenscriptremaked:weak_phase3", "stream": true }] },
-"weak_end": { "category": "record", "sounds": [{ "name": "thebrokenscriptremaked:weak_end", "stream": true }] },
-"tse_spawn": {
-"category": "hostile",
-"sounds": ["thebrokenscriptremaked:tse_spawn"]
-},
-"the_end_is_near": {
-"category": "hostile",
-"sounds": ["thebrokenscriptremaked:the_end_is_near"]
-},
-"tse_chase": {
-"category": "hostile",
-"sounds": ["thebrokenscriptremaked:tse_chase"]
-},
-  "disturb_chase": {
+  "bobick_spawn": {
     "category": "hostile",
-    "sounds": ["thebrokenscriptremaked:disturb_chase"]
+    "sounds": ["thebrokenscriptremaked:bobick_spawn"]
   },
-"menu_music": {
-"category": "music",
-"sounds": [
-{ "name": "thebrokenscriptremaked:music/menu1", "stream": true },
-{ "name": "thebrokenscriptremaked:music/menu2", "stream": true },
-{ "name": "thebrokenscriptremaked:music/menu3", "stream": true },
-{ "name": "thebrokenscriptremaked:music/menu4", "stream": true }
-]
-},
-"credits_music": {
-"category": "music",
-"sounds": [
-{
-"name": "thebrokenscriptremaked:music/credits",
-"stream": true
-}
-]
-}
+  "bobick_chase_loop": {
+    "category": "music",
+    "sounds": [{ "name": "thebrokenscriptremaked:music/bobick_chase_loop", "stream": true }]
+  },
+  "integrity_crunch": { "category": "hostile", "sounds": ["thebrokenscriptremaked:integrity_crunch"] },
+  "integritychase": { "category": "music", "sounds": [{ "name": "thebrokenscriptremaked:music/integritychase", "stream": true }] },
+  "integrity_speech": { "category": "record", "sounds": [{ "name": "thebrokenscriptremaked:integrityspeech", "stream": true }] },
+  "tse_spawn": {
+    "category": "hostile",
+    "sounds": ["thebrokenscriptremaked:tse_spawn"]
+  },
+  "the_end_is_near": {
+    "category": "hostile",
+    "sounds": ["thebrokenscriptremaked:the_end_is_near"]
+  },
+  "tse_chase": {
+    "category": "music",
+    "sounds": [{ "name": "thebrokenscriptremaked:music/tse_chase", "stream": true }]
+  },
+  "disturb_chase": {
+    "category": "music",
+    "sounds": [{ "name": "thebrokenscriptremaked:music/disturb_chase", "stream": true }]
+  },
+  "boss_intro": { "category": "music", "sounds": [{ "name": "thebrokenscriptremaked:music/00_intro", "stream": true }] },
+  "boss_transition_1": { "category": "music", "sounds": [{ "name": "thebrokenscriptremaked:music/01_transition_1", "stream": true }] },
+  "boss_phase_1": { "category": "music", "sounds": [{ "name": "thebrokenscriptremaked:music/02_phase_1", "stream": true }] },
+  "boss_transition_2": { "category": "music", "sounds": [{ "name": "thebrokenscriptremaked:music/03_transition_2", "stream": true }] },
+  "boss_phase_2": { "category": "music", "sounds": [{ "name": "thebrokenscriptremaked:music/04_phase_2", "stream": true }] },
+  "boss_transition_3": { "category": "music", "sounds": [{ "name": "thebrokenscriptremaked:music/05_transition_3", "stream": true }] },
+  "boss_phase_3": { "category": "music", "sounds": [{ "name": "thebrokenscriptremaked:music/06_phase_3", "stream": true }] },
+  "boss_transition_4": { "category": "music", "sounds": [{ "name": "thebrokenscriptremaked:music/07_transition_4", "stream": true }] },
+  "boss_phase_4": { "category": "music", "sounds": [{ "name": "thebrokenscriptremaked:music/08_phase_4", "stream": true }] },
+  "boss_outro": { "category": "music", "sounds": [{ "name": "thebrokenscriptremaked:music/09_outro", "stream": true }] },
+  "menu_music": {
+    "category": "music",
+    "sounds": [
+      { "name": "thebrokenscriptremaked:music/menu1", "stream": true },
+      { "name": "thebrokenscriptremaked:music/menu2", "stream": true },
+      { "name": "thebrokenscriptremaked:music/menu3", "stream": true },
+      { "name": "thebrokenscriptremaked:music/menu4", "stream": true }
+    ]
+  },
+  "credits_music": {
+    "category": "music",
+    "sounds": [
+      { "name": "thebrokenscriptremaked:music/credits", "stream": true }
+    ]
+  }
 }

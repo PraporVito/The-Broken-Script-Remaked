@@ -7,6 +7,7 @@ import com.praporvito.thebrokenscriptremaked.entity.BobickEntity;
 import com.praporvito.thebrokenscriptremaked.entity.DisruptEntity;
 import com.praporvito.thebrokenscriptremaked.entity.IntegrityBossEntity;
 import com.praporvito.thebrokenscriptremaked.entity.MikhailCorruptedEntity;
+import com.praporvito.thebrokenscriptremaked.event.CircuitSkinwalkerHandler;
 import com.praporvito.thebrokenscriptremaked.event.TbsrEntitySpawner;
 import com.praporvito.thebrokenscriptremaked.mixin.LevelSettingsAccessor;
 import com.praporvito.thebrokenscriptremaked.network.BobickSpawnScarePayload;
@@ -50,7 +51,9 @@ public class TbsrCommands {
                 .then(buildSpawnWeak())
                 .then(buildSpawnTse())
                 .then(buildSpawnMikhail())
-                .then(buildSpawnDisrupt());
+                .then(buildSpawnDisrupt())
+                .then(buildSpawnDownload())
+                .then(buildSpawnCircuit());
 
         dispatcher.register(tbsrRoot);
     }
@@ -59,6 +62,78 @@ public class TbsrCommands {
         return Commands.literal("bobick")
                 .requires(s -> s.hasPermission(2))
                 .executes(ctx -> spawnBobick(ctx.getSource()));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> buildSpawnDownload() {
+        return Commands.literal("spawndownload")
+                .requires(s -> s.hasPermission(2))
+                .executes(ctx -> spawnDownload(ctx.getSource()));
+    }
+
+    private static int spawnDownload(CommandSourceStack source) {
+        ServerPlayer player = source.getPlayer();
+        if (player == null) {
+            source.sendFailure(Component.literal("§cТолько для игроков!"));
+            return 0;
+        }
+
+        if (TbsrEntitySpawner.spawnDownloadBehind(player.serverLevel(), player)) {
+            source.sendSuccess(() -> Component.literal("§8Обернись..."), false);
+            return 1;
+        }
+
+        source.sendFailure(Component.literal("§cНе удалось заспавнить Download."));
+        return 0;
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> buildSpawnCircuit() {
+        return Commands.literal("spawncircuit")
+                .requires(s -> s.hasPermission(2))
+                .executes(ctx -> spawnCircuitCmd(ctx.getSource(), "normal"))
+                .then(Commands.literal("cave").executes(ctx -> spawnCircuitCmd(ctx.getSource(), "cave")))
+                .then(Commands.literal("skinwalker").executes(ctx -> spawnCircuitCmd(ctx.getSource(), "skinwalker")));
+    }
+
+    private static int spawnCircuitCmd(CommandSourceStack source, String mode) {
+        ServerPlayer player = source.getPlayer();
+        if (player == null) return 0;
+        ServerLevel level = player.serverLevel();
+
+        if ("skinwalker".equals(mode)) {
+            var cow = EntityType.COW.create(level);
+            if (cow != null) {
+                cow.moveTo(player.getX() + 3.0, player.getY(), player.getZ(), 0, 0);
+                cow.getPersistentData().putBoolean(CircuitSkinwalkerHandler.INFECTED_TAG, true);
+                level.addFreshEntity(cow);
+                source.sendSuccess(() -> Component.literal("§aЗаражённая корова (скинвалкер) заспавнена рядом. Убей её!"), false);
+                return 1;
+            }
+        } else if ("cave".equals(mode)) {
+            BlockPos pos = TbsrEntitySpawner.findValidPos(level, player, 10.0, 20.0, 2, false, false);
+            if (pos != null) {
+                var circuit = TheBrokenScriptRemaked.CIRCUIT.get().create(level);
+                if (circuit != null) {
+                    circuit.moveTo(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, 0, 0);
+                    circuit.setCaveMode();
+                    level.addFreshEntity(circuit);
+                    source.sendSuccess(() -> Component.literal("§aCircuit (шахтный режим) заспавнен."), false);
+                    return 1;
+                }
+            }
+        } else {
+            BlockPos pos = TbsrEntitySpawner.findValidPos(level, player, 15.0, 30.0, 5, false, false);
+            if (pos != null) {
+                var circuit = TheBrokenScriptRemaked.CIRCUIT.get().create(level);
+                if (circuit != null) {
+                    circuit.moveTo(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, 0, 0);
+                    level.addFreshEntity(circuit);
+                    source.sendSuccess(() -> Component.literal("§aCircuit (обычный режим) заспавнен."), false);
+                    return 1;
+                }
+            }
+        }
+        source.sendFailure(Component.literal("§cНе удалось заспавнить Circuit."));
+        return 0;
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> buildIntegrity() {
