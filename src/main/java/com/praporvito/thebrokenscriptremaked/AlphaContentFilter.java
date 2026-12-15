@@ -2,12 +2,17 @@ package com.praporvito.thebrokenscriptremaked;
 
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.common.util.TriState;
 import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
+import net.neoforged.neoforge.event.entity.living.FinalizeSpawnEvent;
 import net.neoforged.neoforge.event.entity.player.ItemEntityPickupEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
 
@@ -19,6 +24,18 @@ import java.util.Set;
 public class AlphaContentFilter {
 
     public static final Set<ResourceLocation> ALPHA_IDS = new HashSet<>();
+
+    public static final Set<ResourceLocation> ALLOWED_MOBS = Set.of(
+            ResourceLocation.parse("minecraft:pig"),
+            ResourceLocation.parse("minecraft:sheep"),
+            ResourceLocation.parse("minecraft:cow"),
+            ResourceLocation.parse("minecraft:chicken"),
+            ResourceLocation.parse("minecraft:zombie"),
+            ResourceLocation.parse("minecraft:skeleton"),
+            ResourceLocation.parse("minecraft:spider"),
+            ResourceLocation.parse("minecraft:creeper"),
+            ResourceLocation.parse("minecraft:slime")
+    );
 
     static {
         // --- БЛОКИ ---
@@ -183,6 +200,30 @@ public class AlphaContentFilter {
 
     public static boolean isAllowedInAlpha(ResourceLocation id) {
         return ALPHA_IDS.contains(id) || id.getNamespace().equals(TheBrokenScriptRemaked.MODID);
+    }
+
+    public static boolean isAllowedMob(EntityType<?> type) {
+        ResourceLocation id = BuiltInRegistries.ENTITY_TYPE.getKey(type);
+        if (id == null) {
+            return true;
+        }
+        return id.getNamespace().equals(TheBrokenScriptRemaked.MODID) || ALLOWED_MOBS.contains(id);
+    }
+
+    @SubscribeEvent
+    public static void onEntityJoinLevel(EntityJoinLevelEvent event) {
+        Entity entity = event.getEntity();
+        if (entity instanceof Mob && !isAllowedMob(entity.getType())) {
+            entity.discard();
+            event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onFinalizeSpawn(FinalizeSpawnEvent event) {
+        if (!isAllowedMob(event.getEntity().getType())) {
+            event.setSpawnCancelled(true);
+        }
     }
 
     @SubscribeEvent

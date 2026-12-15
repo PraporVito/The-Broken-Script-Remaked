@@ -27,8 +27,11 @@ public class OldPauseScreen extends Screen {
     private int optionsBaseX;
     private int optionsBaseY;
 
+    private static final String NORMAL_TITLE = "Game paused";
+    private static final String LOCKED_TITLE = "Game §4§kP§r§8a§5§k§lu§r§7s§0§ke§r§cd";
+
     public OldPauseScreen() {
-        super(Component.literal("Game §4§kP§r§8a§5§k§lu§r§7s§0§ke§r§cd"));
+        super(Component.literal(NORMAL_TITLE));
     }
 
     @Override
@@ -131,7 +134,8 @@ public class OldPauseScreen extends Screen {
             titleX += Mth.sin(time * 80.0F) * 6.0F + Mth.sin(time * 53.0F) * 2.0F;
             titleY += Mth.cos(time * 97.0F) * 5.0F + Mth.cos(time * 61.0F) * 2.0F;
         }
-        guiGraphics.drawCenteredString(this.font, this.title, (int) titleX, (int) titleY, 0xFFFFFF);
+        Component title = Component.literal(locked ? LOCKED_TITLE : NORMAL_TITLE);
+        guiGraphics.drawCenteredString(this.font, title, (int) titleX, (int) titleY, 0xFFFFFF);
     }
 
     private static void applyShake(Button button, int baseX, int baseY, boolean locked, float time, float phase) {
