@@ -34,7 +34,8 @@
     "ClientLevelMoonFreezeMixin",
     "ConfirmExperimentalFeaturesScreenAccessor",
     "GenericMessageScreenMixin",
-    "ProgressScreenMixin"
+    "ProgressScreenMixin",
+    "ChestRendererMixin"
   ],
   "injectors": {
     "defaultRequire": 1

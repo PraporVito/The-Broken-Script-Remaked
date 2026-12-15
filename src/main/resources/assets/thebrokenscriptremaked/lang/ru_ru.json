@@ -17,5 +17,11 @@
   "tbs.menu.mode.creative.desc": "Бесконечные ресурсы, свободный полет и мгновенное разрушение блоков",
   "tbs.menu.mode.hardcore.desc": "Одна жизнь, максимальная сложность",
   "tbs.menu.delete_confirm.title": "Удалить мир",
-  "tbs.menu.delete_confirm.desc": "Вы уверены, что хотите удалить мир '%s' навсегда?"
+  "tbs.menu.delete_confirm.desc": "Вы уверены, что хотите удалить мир '%s' навсегда?",
+  "item.thebrokenscriptremaked.lore_book": "\u041b\u043e\u0440\u043d\u0430\u044f \u043a\u043d\u0438\u0433\u0430",
+  "tbs.lore_book.page_count": "\u0421\u0442\u0440\u0430\u043d\u0438\u0446: %s",
+  "item.thebrokenscriptremaked.lore_page": "\u0421\u0442\u0440\u0430\u043d\u0438\u0446\u0430",
+  "tbs.lore_page.page": "\u0421\u0442\u0440\u0430\u043d\u0438\u0446\u0430: %s",
+  "tbs.lore_page.added": "\u0421\u0442\u0440\u0430\u043d\u0438\u0446\u0430 \u0434\u043e\u0431\u0430\u0432\u043b\u0435\u043d\u0430 (\u0432\u0441\u0435\u0433\u043e: %s)",
+  "tbs.lore_page.no_book": "\u0412 \u0438\u043d\u0432\u0435\u043d\u0442\u0430\u0440\u0435 \u043d\u0435\u0442 \u043b\u043e\u0440\u043d\u043e\u0439 \u043a\u043d\u0438\u0433\u0438"
 }

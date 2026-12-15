@@ -1,6 +1,7 @@
 package com.praporvito.thebrokenscriptremaked.command;
 
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.praporvito.thebrokenscriptremaked.TheBrokenScriptRemaked;
 import com.praporvito.thebrokenscriptremaked.entity.BobickEntity;
@@ -9,6 +10,9 @@ import com.praporvito.thebrokenscriptremaked.entity.IntegrityBossEntity;
 import com.praporvito.thebrokenscriptremaked.entity.MikhailCorruptedEntity;
 import com.praporvito.thebrokenscriptremaked.event.CircuitSkinwalkerHandler;
 import com.praporvito.thebrokenscriptremaked.event.TbsrEntitySpawner;
+import com.praporvito.thebrokenscriptremaked.item.LoreBookItem;
+import com.praporvito.thebrokenscriptremaked.item.LorePageItem;
+import com.praporvito.thebrokenscriptremaked.item.LorePages;
 import com.praporvito.thebrokenscriptremaked.mixin.LevelSettingsAccessor;
 import com.praporvito.thebrokenscriptremaked.network.BobickSpawnScarePayload;
 import com.praporvito.thebrokenscriptremaked.sound.ModSounds;
@@ -23,6 +27,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.storage.PrimaryLevelData;
@@ -31,6 +36,7 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 
@@ -53,7 +59,9 @@ public class TbsrCommands {
                 .then(buildSpawnMikhail())
                 .then(buildSpawnDisrupt())
                 .then(buildSpawnDownload())
-                .then(buildSpawnCircuit());
+                .then(buildSpawnCircuit())
+                .then(buildLoreBook())
+                .then(buildLorePage());
 
         dispatcher.register(tbsrRoot);
     }
@@ -62,6 +70,98 @@ public class TbsrCommands {
         return Commands.literal("bobick")
                 .requires(s -> s.hasPermission(2))
                 .executes(ctx -> spawnBobick(ctx.getSource()));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> buildLoreBook() {
+        return Commands.literal("lorebook")
+                .requires(s -> s.hasPermission(2))
+                .then(Commands.literal("list").executes(ctx -> {
+                    ctx.getSource().sendSuccess(() -> Component.literal("Доступные страницы: " + String.join(", ", LorePages.ALL)), false);
+                    return 1;
+                }))
+                .then(Commands.argument("pages", StringArgumentType.word())
+                        .suggests((ctx, builder) -> {
+                            for (String page : LorePages.ALL) {
+                                builder.suggest(page);
+                            }
+                            return builder.buildFuture();
+                        })
+                        .executes(ctx -> giveLoreBook(ctx.getSource(), StringArgumentType.getString(ctx, "pages"), null))
+                        .then(Commands.argument("title", StringArgumentType.greedyString())
+                                .executes(ctx -> giveLoreBook(ctx.getSource(),
+                                        StringArgumentType.getString(ctx, "pages"),
+                                        StringArgumentType.getString(ctx, "title")))));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> buildLorePage() {
+        return Commands.literal("lorepage")
+                .requires(s -> s.hasPermission(2))
+                .then(Commands.argument("page", StringArgumentType.word())
+                        .suggests((ctx, builder) -> {
+                            for (String page : LorePages.ALL) {
+                                builder.suggest(page);
+                            }
+                            return builder.buildFuture();
+                        })
+                        .executes(ctx -> giveLorePage(ctx.getSource(), StringArgumentType.getString(ctx, "page"))));
+    }
+
+    private static int giveLorePage(CommandSourceStack source, String pageArg) {
+        ServerPlayer player = source.getPlayer();
+        if (player == null) {
+            source.sendFailure(Component.literal("Команда доступна только игроку."));
+            return 0;
+        }
+
+        String page = LorePages.normalize(pageArg);
+        if (!LorePages.isValidName(page)) {
+            source.sendFailure(Component.literal("Неверное имя страницы: " + pageArg
+                    + ". Используй строчные буквы, цифры и _ (например: dt_page)."));
+            return 0;
+        }
+
+        ItemStack stack = LorePageItem.createPage(page);
+        if (!player.getInventory().add(stack)) {
+            player.drop(stack, false);
+        }
+        source.sendSuccess(() -> Component.literal("Выдана страница: " + page), false);
+        return 1;
+    }
+
+    private static int giveLoreBook(CommandSourceStack source, String pagesArg, String titleArg) {
+        ServerPlayer player = source.getPlayer();
+        if (player == null) {
+            source.sendFailure(Component.literal("Команда доступна только игроку."));
+            return 0;
+        }
+
+        List<String> pages = new ArrayList<>();
+        for (String part : pagesArg.split(",")) {
+            String name = LorePages.normalize(part);
+            if (name.isEmpty()) continue;
+            if (!LorePages.isValidName(name)) {
+                source.sendFailure(Component.literal("Неверное имя страницы: " + part
+                        + ". Используй строчные буквы, цифры и _ (например: dt_page,moon_page)."));
+                return 0;
+            }
+            pages.add(name);
+        }
+        if (pages.isEmpty()) {
+            pages.add(LorePages.BASIC);
+        }
+
+        String title = titleArg == null ? "" : titleArg.trim();
+        if (title.isEmpty()) {
+            title = "Lore";
+        }
+
+        ItemStack stack = LoreBookItem.createBook(title, "", pages);
+        if (!player.getInventory().add(stack)) {
+            player.drop(stack, false);
+        }
+        final String finalTitle = title;
+        source.sendSuccess(() -> Component.literal("Выдана лорная книга \"" + finalTitle + "\" (" + pages.size() + " стр.)"), false);
+        return 1;
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> buildSpawnDownload() {

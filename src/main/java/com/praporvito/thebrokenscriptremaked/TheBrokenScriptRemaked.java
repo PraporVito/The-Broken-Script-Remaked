@@ -4,6 +4,9 @@ import com.mojang.blaze3d.platform.Window;
 import com.praporvito.thebrokenscriptremaked.block.ModBlocks;
 import com.praporvito.thebrokenscriptremaked.client.*;
 import com.praporvito.thebrokenscriptremaked.entity.*;
+import com.praporvito.thebrokenscriptremaked.item.LoreBookItem;
+import com.praporvito.thebrokenscriptremaked.item.LorePageItem;
+import com.praporvito.thebrokenscriptremaked.item.ModDataComponents;
 import com.praporvito.thebrokenscriptremaked.network.*;
 import com.praporvito.thebrokenscriptremaked.sound.ModSounds;
 import com.praporvito.thebrokenscriptremaked.world.ModBiomeModifiers;
@@ -78,6 +81,14 @@ public class TheBrokenScriptRemaked {
            "corruption", () -> new BlockItem(ModBlocks.CORRUPTION.get(), new Properties())
    );
 
+   public static final DeferredItem<LoreBookItem> LORE_BOOK = ITEMS.register(
+           "lore_book", () -> new LoreBookItem(new Properties().stacksTo(16))
+   );
+
+   public static final DeferredItem<LorePageItem> LORE_PAGE = ITEMS.register(
+           "lore_page", () -> new LorePageItem(new Properties().stacksTo(16))
+   );
+
    public static final DeferredHolder<EntityType<?>, EntityType<BobickEntity>> BOBICK = ENTITIES.register(
            "bobick", () -> Builder.of(BobickEntity::new, MobCategory.MONSTER).sized(0.6F, 2.5F).clientTrackingRange(32).build("bobick")
    );
@@ -121,6 +132,7 @@ public class TheBrokenScriptRemaked {
       ModSounds.SOUNDS.register(modEventBus);
       ModParticles.PARTICLE_TYPES.register(modEventBus);
       ModBlocks.BLOCKS.register(modEventBus);
+      ModDataComponents.DATA_COMPONENTS.register(modEventBus);
       ITEMS.register(modEventBus);
       ModChunkGenerators.register(modEventBus);
       ModBiomeModifiers.BIOME_MODIFIERS.register(modEventBus);
@@ -206,11 +218,16 @@ public class TheBrokenScriptRemaked {
       registrar.playToClient(BobickSpawnScarePayload.TYPE, BobickSpawnScarePayload.CODEC, BobickSpawnScarePayload::handle);
       registrar.playToServer(ClientLookAtPayload.TYPE, ClientLookAtPayload.CODEC, ClientLookAtPayload::handle);
       registrar.playToClient(MikhailIntroPayload.TYPE, MikhailIntroPayload.CODEC, MikhailIntroPayload::handle);
+      registrar.playToClient(OpenLoreBookPayload.TYPE, OpenLoreBookPayload.STREAM_CODEC, OpenLoreBookPayload::handle);
    }
 
    private void buildContents(BuildCreativeModeTabContentsEvent event) {
       if (event.getTabKey() == CreativeModeTabs.BUILDING_BLOCKS) {
          event.accept(CORRUPTION_ITEM);
+      }
+      if (event.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) {
+         event.accept(LORE_BOOK);
+         event.accept(LORE_PAGE);
       }
    }
    @EventBusSubscriber(modid = MODID, value = Dist.CLIENT)
