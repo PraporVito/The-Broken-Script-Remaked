@@ -14,7 +14,9 @@
     "SugarCaneBlockMixin",
     "CommandSuggestionMixin",
     "TbsrBlockMixin",
-    "TbsrLivingEntityMixin"
+    "TbsrLivingEntityMixin",
+    "BowItemMixin",
+    "ProjectileWeaponItemAccessor"
   ],
   "client": [
     "WindowMixin",

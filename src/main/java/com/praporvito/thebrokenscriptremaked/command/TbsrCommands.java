@@ -20,6 +20,7 @@ import com.praporvito.thebrokenscriptremaked.world.StructureSpawner;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -27,7 +28,9 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.storage.PrimaryLevelData;
@@ -64,6 +67,49 @@ public class TbsrCommands {
                 .then(buildLorePage());
 
         dispatcher.register(tbsrRoot);
+        dispatcher.register(buildWood());
+        dispatcher.register(buildIron());
+    }
+
+    private static final long ALPHA_GIFT_COOLDOWN_TICKS = 5L * 60L * 20L;
+    private static final String WOOD_COOLDOWN_TAG = "tbsr_alpha_wood_cooldown";
+    private static final String IRON_COOLDOWN_TAG = "tbsr_alpha_iron_cooldown";
+
+    private static LiteralArgumentBuilder<CommandSourceStack> buildWood() {
+        return Commands.literal("wood")
+                .requires(s -> s.hasPermission(2))
+                .executes(ctx -> giveAlphaGift(ctx.getSource(), "Дерево", WOOD_COOLDOWN_TAG, Items.OAK_SAPLING, 4));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> buildIron() {
+        return Commands.literal("iron")
+                .requires(s -> s.hasPermission(2))
+                .executes(ctx -> giveAlphaGift(ctx.getSource(), "Железо", IRON_COOLDOWN_TAG, Items.IRON_INGOT, 4));
+    }
+
+    private static int giveAlphaGift(CommandSourceStack source, String name, String cooldownTag, Item item, int count) {
+        ServerPlayer player = source.getPlayer();
+        if (player == null) {
+            source.sendFailure(Component.literal("Команда доступна только игроку."));
+            return 0;
+        }
+
+        CompoundTag data = player.getPersistentData();
+        long now = player.serverLevel().getGameTime();
+        long readyAt = data.getLong(cooldownTag);
+        if (readyAt > now) {
+            long seconds = (readyAt - now + 19L) / 20L;
+            source.sendFailure(Component.literal("§c" + name + " будет доступно снова через " + seconds + " сек."));
+            return 0;
+        }
+
+        data.putLong(cooldownTag, now + ALPHA_GIFT_COOLDOWN_TICKS);
+        ItemStack stack = new ItemStack(item, count);
+        if (!player.getInventory().add(stack)) {
+            player.drop(stack, false);
+        }
+        source.sendSuccess(() -> Component.literal("§aВыдано: " + name + " x" + count + " (следующий раз через 5 минут)"), false);
+        return 1;
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> buildBobick() {
